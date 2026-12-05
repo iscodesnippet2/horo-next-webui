@@ -25,7 +25,6 @@ const MM_ME_AT = 0.42;
 const MM_HOURS = [168, 72, 48, 24, 6];
 const MM_RADIAL = {center: 940, profile: 240, session: 620, width: 1880};
 const MM_CLOSE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-const MM_PENCIL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 // The rail stays usable: every tab in it leaves the map, which closes the workspace.
 const MM_BEHIND_MODAL = ['.sidebar', '.app-titlebar', '.rightpanel', '#mainMindmap'];
 
@@ -33,7 +32,7 @@ const mm = {
   data: null, version: '', mounted: false, active: false, source: null, poll: null, debounce: null, inFlight: false,
   selected: null, order: [], expanded: {}, hours: 72, filter: 'all', layout: 'tree', showLinks: false, centered: false,
   seen: {}, baseline: 0, cards: new Map(), cardKeys: new Map(),
-  goalOpen: false, busy: false, modal: null, drafts: {}, trunk: null, holding: false,
+  modal: null, drafts: {}, trunk: null, holding: false, renaming: false,
 };
 
 function _mmLoadStore() {
@@ -115,12 +114,12 @@ function _mmCard(s) {
   card.style.borderColor = meta.color;
   card.style.background = meta.bg;
   const changed = _mmChanged(s);
-  card.setAttribute('aria-label', `${s.goal}，${_mmWhen(s, '')}${changed ? '，有新變化' : ''}`);
+  card.setAttribute('aria-label', `${s.title}，${_mmWhen(s, '')}${changed ? '，有新變化' : ''}`);
   const dot = _mmEl('span', 'mm-dot');
   dot.style.background = meta.color;
   dot.setAttribute('aria-hidden', 'true');
   const body = _mmEl('span', 'mm-card-body');
-  const title = _mmEl('span', 'mm-card-title', `${s.pinned ? '◆ ' : ''}${s.goal}`);
+  const title = _mmEl('span', 'mm-card-title', `${s.pinned ? '◆ ' : ''}${s.title}`);
   const line = _mmEl('span', 'mm-card-meta', _mmWhen(s, ''));
   line.style.color = meta.color;
   const sum = _mmEl('span', 'mm-card-sum');
@@ -314,134 +313,20 @@ function _mmDrawLinks(svg, canvas, anchors, tree) {
   });
 }
 
-function _mmDetail() {
-  const box = $('mmDetail');
-  // A live refresh must not take the box away from someone typing in it;
-  // choosing another card, or none, still does.
-  const typing = document.activeElement && document.activeElement.id === 'mmGoal';
-  if (typing && box.dataset.sid === mm.selected) return;
-  const s = _mmSession(mm.selected);
-  box.dataset.sid = s ? s.id : '';
-  box.hidden = !s;
-  if (!s) {
-    box.replaceChildren();
-    return;
-  }
-  const meta = MM_STATUS[s.status];
-  const wrap = _mmEl('div', 'mm-detail');
-  const top = _mmEl('div', 'mm-detail-top');
-  const heading = _mmEl('div');
-  const badge = _mmEl('span', 'mm-badge', _mmWhen(s, '最後活動 '));
-  badge.style.color = meta.color;
-  badge.style.background = meta.bg;
-  const title = _mmEl('h2', '', `${s.pinned ? '◆ ' : ''}${s.goal} `);
-  const edit = _mmEl('button', 'mm-goal-edit');
-  edit.type = 'button';
-  edit.setAttribute('aria-label', '編輯目標');
-  edit.setAttribute('aria-expanded', String(mm.goalOpen));
-  edit.title = '編輯目標';
-  edit.innerHTML = MM_PENCIL_ICON;
-  edit.onclick = () => { mm.goalOpen = !mm.goalOpen; _mmDetail(); $('mmGoal')?.select(); };
-  title.append(edit);
-  heading.append(_mmEl('span', 'mm-sub', `hermes · ${s.profile} · ${s.source}`), badge, title);
-  const close = _mmEl('button', 'mm-btn mm-close');
-  close.type = 'button';
-  close.setAttribute('aria-label', '取消選取');
-  close.innerHTML = MM_CLOSE_ICON;
-  close.onclick = _mmDeselect;
-  top.append(heading, close);
-  const list = _mmEl('dl');
-  const progress = _mmEl('dd');
-  progress.append(_mmProgressLink(s));
-  list.append(_mmEl('dt', '', '進度'), progress);
-  if (s.blocker) list.append(_mmEl('dt', '', '卡點'), _mmEl('dd', '', s.blocker));
-  wrap.append(top);
-  if (mm.goalOpen) wrap.append(_mmGoalBox(s));
-  wrap.append(list);
-  if (s.events.length) {
-    const events = _mmEl('div', 'mm-events');
-    events.append(_mmEl('strong', '', '最近事件'));
-    s.events.forEach(e => events.append(_mmEl('span', '', `${e.role === 'user' ? '你' : 'agent'}：${e.text}`)));
-    wrap.append(events);
-  }
-  box.replaceChildren(wrap);
-}
-
-function _mmButton(label, onClick, primary) {
-  const btn = _mmEl('button', `mm-btn${primary ? ' mm-primary' : ''}`, label);
-  btn.type = 'button';
-  btn.disabled = mm.busy;
-  btn.onclick = onClick;
-  return btn;
-}
-
-// The progress line is the way into the workspace, for every source alike.
-function _mmProgressLink(s) {
-  const link = _mmEl('button', 'mm-progress-link', s.progress);
-  link.type = 'button';
-  link.title = '開啟工作區';
-  link.setAttribute('aria-label', `開啟工作區：${s.progress}`);
-  link.onclick = () => _mmOpen(s);
-  // Upstream indexes external sessions on first lookup; do that before the click lands.
-  if (s.read_only) link.onpointerenter = () => _mmWarm(s);
-  return link;
-}
-
-function _mmWarm(s) {
-  _mmRequest(s, `/api/session?session_id=${encodeURIComponent(s.id)}&messages=0&resolve_model=0`).catch(() => {});
-}
-
-function _mmGoalBox(s) {
-  const box = _mmEl('div', 'mm-goal-form');
-  const label = _mmEl('label', '', '目標（清空會回到 session 標題）');
-  label.htmlFor = 'mmGoal';
-  const input = _mmEl('input');
-  input.id = 'mmGoal';
-  input.type = 'text';
-  input.maxLength = 120;
-  input.value = s.goal;
-  input.onkeydown = e => { if (e.key === 'Enter') _mmSaveGoal(s, input.value); };
-  box.append(label, input, _mmButton('儲存', () => _mmSaveGoal(s, input.value), true));
-  return box;
-}
-
-function _mmSaveGoal(s, value) {
-  return _mmAct('儲存目標失敗', async () => {
-    // Unchanged text stays out of the store, so a later retitle still shows.
-    const goal = value.trim() === s.title ? '' : value;
-    await _mmRequest(s, '/api/horo/goal', {session_id: s.id, goal});
-    mm.goalOpen = false;
-  });
-}
-
 function _mmRequest(s, path, body) {
   const headers = {'Content-Type': 'application/json', 'X-Horo-Profile': s.profile};
   return api(path, body ? {method: 'POST', body: JSON.stringify(body), headers} : {headers});
 }
 
-// One action at a time; the outcome is on the map, so the map is what refreshes.
-async function _mmAct(failure, action) {
-  if (mm.busy) return;
-  mm.busy = true;
-  _mmDetail();
-  try {
-    await action();
-  } catch (e) {
-    showToast(`${failure}：${e.message || e}`, 4000);
-  } finally {
-    mm.busy = false;
-    await loadMindmap();
-    _mmDetail();
-  }
-}
-
 function _mmModalBar(s) {
+  // A live refresh must not take the title away from someone renaming it.
+  if (mm.renaming) return;
   const meta = MM_STATUS[s.status];
   const dot = _mmEl('span', 'mm-dot');
   dot.style.background = meta.color;
   dot.setAttribute('aria-hidden', 'true');
   const heading = _mmEl('div', 'mm-modal-heading');
-  heading.append(_mmEl('span', 'mm-sub', `hermes · ${s.profile} · 工作區`), _mmEl('strong', '', s.goal));
+  heading.append(_mmEl('span', 'mm-sub', `hermes · ${s.profile} · 工作區`), _mmTitleButton(s));
   const badge = _mmEl('span', 'mm-badge', _mmWhen(s, ''));
   badge.style.color = meta.color;
   badge.style.background = meta.bg;
@@ -454,6 +339,78 @@ function _mmModalBar(s) {
   const centre = _mmEl('div', 'mm-modal-centre');
   centre.append(dot, heading, badge);
   $('mmModalBar').replaceChildren(centre, close);
+}
+
+// The workspace's title: one click renames the session, as the chat's title bar
+// does with a double click. Sessions from outside the WebUI are read-only there.
+function _mmTitleButton(s) {
+  const btn = _mmEl('button', 'mm-modal-title', s.title);
+  btn.type = 'button';
+  btn.title = '改標題';
+  btn.setAttribute('aria-label', `改標題：${s.title}`);
+  btn.onclick = () => _mmRename(btn);
+  return btn;
+}
+
+// The session the workspace holds: a new one's bar was drawn before it had an id.
+function _mmRename(btn) {
+  const session = S.session;
+  if (!session || session.session_id !== mm.modal || mm.renaming) return;
+  const sid = session.session_id;
+  if (_isReadOnlySession(session)) {
+    showToast('這個會話來自 WebUI 以外，是唯讀的，不能改標題', 4000);
+    return;
+  }
+  mm.renaming = true;
+  const before = session.title || btn.textContent;
+  const input = _mmEl('input', 'mm-modal-title-input');
+  input.type = 'text';
+  input.value = before;
+  input.setAttribute('aria-label', '會話標題');
+  _markNonCredentialInput(input);
+  let done = false;
+  const finish = async save => {
+    if (done) return;
+    done = true;
+    const title = input.value.trim();
+    try {
+      if (save && title && title !== before) {
+        await api('/api/session/rename', {method: 'POST', body: JSON.stringify({session_id: sid, title})});
+        session.title = title;
+        const cached = typeof _allSessions !== 'undefined' && _allSessions.find(x => x && x.session_id === sid);
+        if (cached) cached.title = title;
+        if (typeof renderSessionListFromCache === 'function') renderSessionListFromCache();
+        if (typeof syncAppTitlebar === 'function') syncAppTitlebar();
+      }
+    } catch (e) {
+      showToast(`改標題失敗：${e.message || e}`, 4000);
+    } finally {
+      mm.renaming = false;
+      if (mm.modal === sid) {
+        const card = _mmSession(sid);
+        const shown = session.title || before;
+        if (card) {
+          _mmModalBar({...card, title: shown});
+        } else {
+          // Not on the map until its first turn: the bar it has, with the new title.
+          btn.textContent = shown;
+          btn.setAttribute('aria-label', `改標題：${shown}`);
+          input.replaceWith(btn);
+        }
+      }
+      $('mmModalClose')?.focus();
+      loadMindmap();
+    }
+  };
+  input.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  };
+  input.onblur = () => finish(true);
+  btn.replaceWith(input);
+  input.focus();
+  input.select();
 }
 
 // Up at once, content hidden until the session it belongs to has loaded.
@@ -473,6 +430,8 @@ function _mmOpenBar(s) {
 
 function _mmSetModal(open) {
   document.body.classList.toggle('mm-modal', open);
+  // The office is behind the workspace: nobody sees it walk about.
+  if (open) stopOffice(); else if (mm.active) startOffice();
   // Everything behind the modal stays alive but out of reach, Tab included.
   MM_BEHIND_MODAL.forEach(selector => {
     const el = document.querySelector(selector);
@@ -572,7 +531,7 @@ async function _mmHoldProfile() {
 // before is reused, as upstream's New Chat does, so double-clicks add no clutter.
 async function _mmNewSession(profile) {
   if (mm.modal) return;
-  const draft = {id: '', profile, status: 'idle', goal: '新會話', last_activity_at: Date.now() / 1000};
+  const draft = {id: '', profile, status: 'idle', title: '新會話', last_activity_at: Date.now() / 1000};
   // Not a session id yet: nothing on the map answers to it.
   const pending = mm.modal = `new:${profile}`;
   _mmOpenBar(draft);
@@ -697,7 +656,6 @@ function _mmRender() {
   _mmSyncCards(groups.flatMap(g => g.visible));
   _mmLayout(groups);
   _mmHeader();
-  _mmDetail();
   const open = mm.modal && _mmSession(mm.modal);
   if (open) _mmModalBar(open);
 }
@@ -727,7 +685,6 @@ async function loadMindmap() {
 function _mmSelect(id) {
   const s = _mmSession(id);
   if (!s) return;
-  if (mm.selected !== id) mm.goalOpen = false;
   mm.selected = id;
   mm.seen[id] = s.last_activity_at;
   _mmSaveStore();
@@ -737,7 +694,6 @@ function _mmSelect(id) {
 function _mmDeselect() {
   if (!mm.selected) return;
   mm.selected = null;
-  mm.goalOpen = false;
   _mmRender();
 }
 
@@ -818,7 +774,12 @@ function _mmMount() {
           </div>
         </div>
       </section>
-      <aside class="mm-side" id="mmDetail"></aside>
+      <aside class="mm-side mm-office" id="mmOffice" aria-label="Kanban worker" hidden>
+        <div class="mm-office-head"><strong>Kanban worker</strong><span id="mmOfficeSummary"></span></div>
+        <div class="mm-errors" id="mmOfficeError" role="alert" hidden></div>
+        <canvas id="mmOfficeCanvas" role="img" hidden></canvas>
+        <ul class="mm-office-list" id="mmOfficeList"></ul>
+      </aside>
     </div>`;
   const tail = $('mmTail');
   tail.value = String(_INITIAL_MSG_LIMIT);
@@ -859,7 +820,7 @@ function _mmMount() {
       return _mmSetHours(MM_HOURS[Math.min(Math.max(at, 0), MM_HOURS.length - 1)]);
     }
     // Clicking anywhere that is not a control lets go of the selection.
-    if (!e.target.closest('button,input,textarea,select,label,a,#mmDetail')) _mmDeselect();
+    if (!e.target.closest('button,input,textarea,select,label,a,#mmOffice')) _mmDeselect();
   });
   // The first click of the two has already selected the card.
   root.addEventListener('dblclick', e => {
@@ -874,6 +835,7 @@ function showMindmap() {
   _mmMount();
   mm.active = true;
   _mmStartLive();
+  if (!mm.modal) startOffice();
   if (mm.data) _mmRender();
   return loadMindmap();
 }
@@ -882,6 +844,7 @@ function hideMindmap() {
   mm.active = false;
   _mmCloseModal();
   _mmStopLive();
+  stopOffice();
 }
 
 // The map sits above Chat in the navigation. Upstream's saved tab order puts

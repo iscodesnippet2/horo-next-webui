@@ -47,8 +47,8 @@ NEVER_HIDDEN = {"chat", "skills"}
 # the password is the user's.
 UNFORCEABLE = {"hidden_tabs", "tab_order", "password_hash", "_set_password", "_clear_password"}
 # Feature → (path prefixes, tab). Only features the chat, sessions, workspaces
-# and the mind map do not use. A new upstream feature is not covered until it
-# is added here.
+# and the mind map do not use; blocking kanban takes the map's kanban office
+# with it. A new upstream feature is not covered until it is added here.
 FEATURES = {
     "kanban": (("/api/kanban",), "kanban"),
     "tasks": (("/api/crons",), "tasks"),

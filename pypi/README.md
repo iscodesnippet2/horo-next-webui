@@ -23,7 +23,7 @@ Packaging and launch, plus two features: an agent mind map across profiles, and 
 - **`--host` and `--port` on the command line.** A port another service holds is refused with a free one to use instead, including on macOS where `--host 0.0.0.0` could otherwise start beside a listener on `127.0.0.1`.
 - The server's working directory is the WebUI state directory, not site-packages.
 - **No automatic outbound traffic.** The GitHub update check is off by default, and the CSP names no CDN, analytics or font host.
-- **Agent mind map.** One panel shows the sessions a person is part of across every profile, from the last 7 days, and opens any of them as a full-screen workspace. It reads `state.db` read-only and calls no model.
+- **Agent mind map.** One panel shows the sessions a person is part of across every profile, from the last 7 days, and opens any of them as a full-screen workspace. It reads `state.db` read-only and calls no model. Beside it, a pixel-art office shows whether each kanban worker is busy, stuck or idle.
 - **Admin policy, required.** A file the user cannot write locks settings and tabs and blocks feature APIs; without a usable one the WebUI refuses to serve.
 - Python 3.11–3.13.
 

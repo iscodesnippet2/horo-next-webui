@@ -18,6 +18,7 @@ Needs Playwright (`uv run --with playwright`) and its Chromium
 """
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -175,6 +176,69 @@ def seed_mindmap(hermes_home: Path) -> None:
                            (sid, now))
 
 
+# The office's stand-in board: one worker in each state.
+OFFICE_BOARD = {"board": "default", "now": 0, "quiet_seconds": 600, "workers": [
+    {"name": "alice", "state": "busy", "running": [{"id": "t1", "title": "寫報告", "since": 0, "quiet_seconds": 5}],
+     "running_count": 1, "blocked": [], "blocked_count": 0, "queued_count": 1},
+    {"name": "bob", "state": "quiet", "running": [{"id": "t2", "title": "跑測試", "since": 0, "quiet_seconds": 1500}],
+     "running_count": 1, "blocked": [], "blocked_count": 0, "queued_count": 0},
+    {"name": "carol", "state": "blocked", "running": [], "running_count": 0,
+     "blocked": [{"id": "t3", "title": "等核准"}], "blocked_count": 1, "queued_count": 0},
+    {"name": "dave", "state": "idle", "running": [], "running_count": 0, "blocked": [], "blocked_count": 0,
+     "queued_count": 0},
+]}
+OFFICE_PROBE = r"""async () => {
+  await loadOffice();
+  for (let i = 0; i < 50 && !office.ready; i++) await new Promise(r => setTimeout(r, 100));
+  _officeDraw(performance.now());
+  const canvas = document.getElementById('mmOfficeCanvas');
+  // Some pixel of the floor is drawn: the art loaded and the scene painted.
+  const px = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+  return {
+    rows: [...document.querySelectorAll('#mmOfficeList strong')].map(e => e.textContent),
+    colours: [...document.querySelectorAll('#mmOfficeList .mm-office-line')].map(e => e.style.color),
+    summary: document.getElementById('mmOfficeSummary').textContent,
+    drawn: px[3] === 255, art: office.atlas.naturalWidth === OFFICE_ATLAS.w,
+    // Two rows of desks and the lounge, at whatever scale the panel allows.
+    height: Math.round(canvas.height * OFFICE_W / canvas.width),
+    error: document.getElementById('mmOfficeError').hidden,
+  };
+}"""
+RENAME_PROBE = r"""async () => {
+  const opened = () => document.body.classList.contains('mm-modal') && !document.body.classList.contains('mm-loading');
+  const until = async test => { for (let i = 0; i < 75 && !test(); i++) await new Promise(r => setTimeout(r, 200)); };
+  const out = {};
+  // A WebUI session: one click, a new title, Enter.
+  await _mmNewSession('default');
+  await until(opened);
+  const sid = S.session.session_id;
+  document.querySelector('.mm-modal-title').click();
+  const input = document.querySelector('.mm-modal-title-input');
+  input.value = '煙霧測試標題';
+  input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  await until(() => !mm.renaming);
+  out.draft = (await api(`/api/session?session_id=${sid}&messages=0&resolve_model=0`)).session.title;
+  out.bar = document.querySelector('.mm-modal-title').textContent;
+  _mmCloseModal();
+  // An imported desktop session: renamed the same way, and the map's card follows.
+  await _mmOpen(mm.data.sessions.find(s => s.id === 'smoke-human'));
+  await until(opened);
+  document.querySelector('.mm-modal-title').click();
+  const imported = document.querySelector('.mm-modal-title-input');
+  imported.value = '桌面會話';
+  imported.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+  await until(() => !mm.renaming);
+  await loadMindmap();
+  out.card = mm.data.sessions.find(s => s.id === 'smoke-human').title;
+  // A read-only session opens no editor.
+  S.session.read_only = true;
+  document.querySelector('.mm-modal-title').click();
+  out.refused = !document.querySelector('.mm-modal-title-input');
+  S.session.read_only = false;
+  _mmCloseModal();
+  return out;
+}"""
+
 failures: list[str] = []
 
 
@@ -250,20 +314,35 @@ with tempfile.TemporaryDirectory() as tmp:
             page.on("request", on_map_request)
             # Dispatched, not clicked: a fresh home sits behind the onboarding dialog.
             page.evaluate("document.querySelector('.mm-card').click()")
-            page.wait_for_selector(".mm-detail", timeout=5000)
+            page.wait_for_selector(".mm-card.mm-selected", timeout=5000)
             mindmap = page.evaluate("""() => ({
               cards: [...document.querySelectorAll('.mm-card')].map(c => c.dataset.sid),
               chat: getComputedStyle(document.getElementById('mainChat')).display,
-              open: document.querySelector('.mm-progress-link').title,
               nav: [...document.querySelectorAll('.rail .nav-tab[data-panel]')].slice(0, 2).map(b => b.dataset.panel),
             })""")
             page.remove_listener("request", on_map_request)
             refused = page.evaluate("""() => fetch('api/horo/overview', {headers: {'X-Horo-Profile': 'nobody'}})
               .then(r => r.status)""")
-            page.evaluate("""() => fetch('api/horo/goal', {method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({session_id: mm.data.sessions[0].id, goal: '手寫目標'})})""")
-            page.evaluate("loadMindmap()")
-            page.wait_for_function("() => mm.data.sessions[0].goal === '手寫目標'", timeout=5000)
+            # The policy blocks kanban, so there is no office; then one from a stand-in board.
+            page.wait_for_function("() => document.getElementById('mmOffice').hidden", timeout=15000)
+            office_blocked = page.evaluate("_getHiddenTabs().includes('kanban')")
+            # As if kanban were allowed: the tab shown, the board answered by the stand-in.
+            page.evaluate("window._smokeHiddenTabs = _getHiddenTabs;"
+                          " _getHiddenTabs = () => _smokeHiddenTabs().filter(t => t !== 'kanban')")
+            page.route("**/api/kanban/workers", lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(OFFICE_BOARD)))
+            office_view = page.evaluate(OFFICE_PROBE)
+            page.unroute("**/api/kanban/workers")
+            page.route("**/api/kanban/workers", lambda route: route.fulfill(
+                status=503, content_type="application/json", body=json.dumps({"error": "無法讀取 kanban board"})))
+            office_down = page.evaluate("""async () => {
+              await loadOffice();
+              return {error: document.getElementById('mmOfficeError').textContent,
+                      canvas: document.getElementById('mmOfficeCanvas').hidden,
+                      rows: document.querySelectorAll('#mmOfficeList li').length};
+            }""")
+            page.unroute("**/api/kanban/workers")
+            page.evaluate("_getHiddenTabs = _smokeHiddenTabs; loadOffice()")
             fresh = page.evaluate("mm.data.sessions[0].imported")
             page.evaluate("_mmOpen(mm.data.sessions[0])")
             page.wait_for_function("() => document.body.classList.contains('mm-modal')"
@@ -285,7 +364,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.wait_for_function("() => !document.body.classList.contains('mm-modal')", timeout=5000)
             kept = page.evaluate("mm.selected === mm.data.sessions[0].id")
             page.keyboard.press("Escape")
-            page.wait_for_function("() => document.getElementById('mmDetail').hidden", timeout=5000)
+            page.wait_for_function("() => !document.querySelector('.mm-card.mm-selected')", timeout=5000)
             # The centre sits at a fixed place in the view (MM_ME_AT), at both ends of the scroll.
             level = page.evaluate("""async () => {
               const view = document.getElementById('mmMap');
@@ -401,6 +480,8 @@ with tempfile.TemporaryDirectory() as tmp:
               return {imported: s.imported, seen: seen.filter(x => !x.startsWith('other')),
                       stored: localStorage.getItem('horo-initial-messages')};
             }""")
+            # The workspace title renames the session; a read-only one refuses.
+            renamed = page.evaluate(RENAME_PROBE)
             policy = page.evaluate(POLICY_PROBE)
             commands = page.evaluate(COMMAND_PROBE)
             # The first paint, before /api/settings: from the cached policy.
@@ -440,7 +521,16 @@ with tempfile.TemporaryDirectory() as tmp:
         check(mindmap["chat"] == "none", "mind map replaces the chat view")
         check(not map_requests, "selecting a card makes no request", ", ".join(map_requests[:3]))
         check(mindmap["nav"] == ["mindmap", "chat"], "mind map comes first in the navigation", str(mindmap["nav"]))
-        check(mindmap["open"] == "開啟工作區", "the progress line opens the workspace", mindmap["open"])
+        check(office_blocked, "no kanban office while the policy blocks kanban")
+        check(office_view == {"rows": ["alice", "bob", "carol", "dave"],
+                              "colours": ["rgb(29, 78, 216)", "rgb(180, 83, 9)", "rgb(185, 28, 28)", ""],
+                              "summary": "default · 1 忙碌 · 1 沒有動靜 · 1 卡住 · 1 閒置",
+                              "drawn": True, "art": True, "height": 244, "error": True},
+              "the kanban office draws each worker's state and lists it in words", str(office_view))
+        check(office_down == {"error": "無法讀取 kanban worker：無法讀取 kanban board", "canvas": True, "rows": 0},
+              "an unreadable board shows an error, not an idle office", str(office_down))
+        check(renamed == {"draft": "煙霧測試標題", "bar": "煙霧測試標題", "card": "桌面會話", "refused": True},
+              "the workspace title renames the session, and a read-only one refuses", str(renamed))
         check(refused == 403, "an unknown profile in X-Horo-Profile is refused", str(refused))
         check(modal == {"full": [0, 0, 0], "rail": True, "session": True, "behind": True, "panel": "mindmap",
                        "close": "關閉工作區", "centred": True},

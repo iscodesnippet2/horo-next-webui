@@ -4,8 +4,7 @@ Opening a session through the chat view reloads its transcript, may import it
 into a sidecar, and switches the global profile. The map cannot afford any of
 that per click, so it reads this instead: read-only SQL on each profile's
 state.db, plus the in-process state only this server knows (live streams,
-pending approvals). Reading writes nothing; goals a person edits live in this
-server's own state directory, so state.db stays Hermes's alone.
+pending approvals). Reading writes nothing, so state.db stays Hermes's alone.
 
 The map acts on sessions of other profiles without switching the active one:
 ``X-Horo-Profile`` scopes a single request, see ``profile_override``.
@@ -18,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import re
 import sqlite3
 import threading
@@ -27,7 +25,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 from api.auth import _trusted_auth_bound_profile
-from api.config import STATE_DIR
 from api.helpers import _redact_text
 from api.models import all_sessions
 from api.profiles import (
@@ -46,12 +43,9 @@ HUMAN_SOURCES = ("webui", "cli", "tui", "desktop", "gui", "local")
 WINDOW_SECONDS = 7 * 24 * 3600
 MAX_PER_PROFILE = 200
 TEXT_LIMIT = 280
-GOAL_LIMIT = 120
-MAX_GOALS = 5000
-GOALS_FILE = "horo_goals.json"
+TITLE_LIMIT = 120
 USER_MESSAGES_SCANNED = 40
 USER_MESSAGE_PREFIX = 4000
-EVENTS = 3
 # A session outside this server has no live-stream record. Hermes stamps
 # last_activity_at as it works, so a recent stamp on an open session means running.
 EXTERNAL_RUNNING_SECONDS = 120
@@ -86,16 +80,9 @@ SELECT substr(content, 1, {prefix}) FROM messages
 WHERE session_id = ? AND role = 'user' AND content IS NOT NULL AND content != ''
 ORDER BY id DESC LIMIT {limit}
 """.format(prefix=USER_MESSAGE_PREFIX, limit=USER_MESSAGES_SCANNED)
-_RECENT_SQL = """
-SELECT role, content, timestamp FROM messages
-WHERE session_id = ? AND role IN ('user', 'assistant') AND content IS NOT NULL AND content != ''
-ORDER BY id DESC LIMIT ?
-"""
 _PARENT_SQL = "SELECT end_reason FROM sessions WHERE id = ?"
 
 
-_goals: dict | None = None
-_goals_lock = threading.Lock()
 _cli_index: dict = {}
 _cli_refreshing: set = set()
 _cli_index_lock = threading.Lock()
@@ -177,64 +164,6 @@ def _progress(rows: list) -> str:
     return next((prompt for prompt in prompts if _substantive(prompt)), prompts[0] if prompts else "—")
 
 
-def _goals_path() -> Path:
-    return Path(STATE_DIR) / GOALS_FILE
-
-
-def _load_goals() -> dict:
-    global _goals
-    if _goals is None:
-        path = _goals_path()
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            _goals = loaded if isinstance(loaded, dict) else {}
-        except FileNotFoundError:
-            _goals = {}
-        except (OSError, ValueError) as exc:
-            # People wrote these: keep the file for recovery rather than overwrite it.
-            logger.warning("Setting aside unreadable %s: %s", GOALS_FILE, exc)
-            os.replace(path, path.with_suffix(".bad"))
-            _goals = {}
-    return _goals
-
-
-def _save_goals(goals: dict) -> None:
-    path = _goals_path()
-    temporary = path.with_suffix(".tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(goals, handle, ensure_ascii=False)
-    os.replace(temporary, path)
-
-
-def _goal_of(name: str, sid: str) -> str:
-    with _goals_lock:
-        return _load_goals().get(f"{name}/{sid}", "")
-
-
-def set_goal(body: dict) -> str | None:
-    """Store a person's goal for a session of the request's profile; return why not, if refused.
-
-    An empty goal goes back to the session's own title. Kept here for every
-    source alike: upstream's rename refuses read-only sessions, most of the map.
-    """
-    sid, goal = body.get("session_id"), body.get("goal")
-    if not isinstance(sid, str) or not sid or not isinstance(goal, str):
-        return "session_id and goal are required"
-    key = f"{get_active_profile_name()}/{sid}"
-    text = _text(goal, GOAL_LIMIT)
-    with _goals_lock:
-        goals = _load_goals()
-        if text and key not in goals and len(goals) >= MAX_GOALS:
-            return "Too many goals"
-        if text:
-            goals[key] = text
-        else:
-            goals.pop(key, None)
-        _save_goals(goals)
-    return None
-
-
 def _status(row: sqlite3.Row, now: float, live: dict, attention: dict | None) -> str:
     if attention:
         return "waiting"
@@ -276,10 +205,9 @@ def _read_profile(name: str, home: Path, cutoff: float, now: float, live: dict, 
             if state.get("archived"):
                 continue
             progress = _progress(conn.execute(_USER_MESSAGES_SQL, (sid,)).fetchall())
-            recent = conn.execute(_RECENT_SQL, (sid, EVENTS)).fetchall()
             attention = attention_of(sid)
             status = _status(row, now, state, attention)
-            title = _text(state.get("title") or row["title"], GOAL_LIMIT) or progress[:80] or sid
+            title = _text(state.get("title") or row["title"], TITLE_LIMIT) or progress[:80] or sid
             sessions.append({
                 "id": sid,
                 "profile": name,
@@ -287,11 +215,8 @@ def _read_profile(name: str, home: Path, cutoff: float, now: float, live: dict, 
                 "title": title,
                 "status": status,
                 "last_activity_at": row["activity"],
-                "goal": _goal_of(name, sid) or title,
                 "progress": progress,
                 "blocker": _blocker(status, attention, row["end_reason"]),
-                "events": [{"role": m["role"], "text": _text(m["content"], 160), "at": m["timestamp"]}
-                           for m in reversed(recent)],
                 "pinned": bool(state.get("pinned")),
                 "read_only": row["source"] != "webui",
                 # The WebUI holds a copy: opening needs no import first.
@@ -323,12 +248,12 @@ def _sidecar_session(sid: str, state: dict, now: float, attention_of) -> dict:
     """A WebUI session with no state.db row yet: a fresh fork, before its first turn."""
     attention = attention_of(sid)
     status = "waiting" if attention else "running" if state.get("is_streaming") else "idle"
-    title = _text(state.get("title"), GOAL_LIMIT) or sid
+    title = _text(state.get("title"), TITLE_LIMIT) or sid
     name = state.get("profile") or "default"
     return {
         "id": sid, "profile": name, "source": "webui", "title": title,
-        "status": status, "last_activity_at": state.get("updated_at") or now, "goal": _goal_of(name, sid) or title,
-        "progress": "—", "blocker": _blocker(status, attention, None), "events": [],
+        "status": status, "last_activity_at": state.get("updated_at") or now,
+        "progress": "—", "blocker": _blocker(status, attention, None),
         "pinned": bool(state.get("pinned")),
         "read_only": False, "imported": True, "stream_id": state.get("active_stream_id") or None,
     }

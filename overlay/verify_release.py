@@ -119,6 +119,8 @@ check(notice_bytes == wheel_notices, "release notices are the ones in the wheel"
 notices = notice_bytes.decode("utf-8")
 absent = [c["name"] for c in npm.values() if f"{c['name']}@{c['version']}  —" not in notices]
 check(not absent, "notices cover every npm component", absent)
+if "static/office-sprites.png" in names:
+    check("Pixel Agents art  —  MIT" in notices, "notices credit the kanban office's art")
 if any("/fonts/KaTeX_" in n for n in names):
     check("SIL OPEN FONT LICENSE" in notices.upper(), "notices carry the OFL text for the fonts")
 

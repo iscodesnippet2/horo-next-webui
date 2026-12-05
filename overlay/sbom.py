@@ -220,6 +220,9 @@ def generate(a) -> int:
         missing += not texts
         for fname, text in texts or [("", "(The package declares this license and ships no license file.)")]:
             buf += [f"--- {fname}" if fname else "", text.strip(), ""]
+    # Not an npm package: the office art, drawn from Pixel Agents' at a pinned commit.
+    buf += ["=" * 78, "Pixel Agents art  —  MIT  —  static/office-sprites.png", "=" * 78,
+            (HERE / "office" / "NOTICE").read_text(encoding="utf-8").strip(), ""]
     (root / NOTICES).write_text("\n".join(buf) + "\n", encoding="utf-8")
     pp = root / "pyproject.toml"
     text = pp.read_text(encoding="utf-8")

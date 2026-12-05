@@ -71,30 +71,24 @@ main.main.showing-mindmap > #mainChat{display:none !important;}
 .mm-link-label{font-size:11px;font-weight:600;color:#475569;background:var(--bg);border:1px solid #475569;border-radius:999px;padding:1px 8px;transform:translate(-50%,-50%);}
 .mm-side[hidden]{display:none;}
 .mm-side{flex:0 1 320px;min-width:280px;display:flex;flex-direction:column;gap:12px;}
-.mm-detail{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--bg);}
-.mm-detail h2{margin:0;font-size:17px;line-height:1.35;overflow-wrap:anywhere;}
-.mm-detail-top{display:flex;align-items:flex-start;gap:8px;}
-.mm-detail-top > div{display:flex;flex-direction:column;gap:4px;margin-right:auto;min-width:0;}
+/* Kanban office: pixel art at a whole multiple, crisp on every screen. */
+.mm-office{flex-basis:360px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--bg);align-self:flex-start;max-height:100%;overflow:auto;box-sizing:border-box;}
+.mm-office-head{display:flex;flex-direction:column;gap:2px;}
+.mm-office-head strong{font-size:15px;}
+.mm-office-head span{font-size:12px;color:var(--muted);}
+.mm-office .mm-errors{border-radius:8px;border:1px solid #fecaca;}
+#mmOfficeCanvas{display:block;margin:0 auto;image-rendering:pixelated;border-radius:8px;}
+#mmOfficeCanvas[hidden]{display:none;}
+.mm-office-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+.mm-office-row{width:100%;display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.mm-office-row:hover{background:var(--hover-bg);}
+.mm-office-row:focus-visible{outline:3px solid var(--text);outline-offset:-3px;}
+.mm-office-row .mm-dot{margin-top:5px;}
+.mm-office-body{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:13px;}
+.mm-office-line{font-size:12px;color:var(--muted);overflow-wrap:anywhere;}
 .mm-sub{font-size:12px;color:var(--muted);}
 .mm-badge{align-self:flex-start;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;}
-.mm-detail dl{margin:0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px 10px;font-size:14px;line-height:1.5;}
-.mm-detail dt{color:var(--muted);}
-.mm-detail dd{margin:0;overflow-wrap:anywhere;}
-.mm-events{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:var(--surface-subtle);font-size:13px;overflow-wrap:anywhere;}
-.mm-events strong{font-size:12px;color:var(--muted);}
-.mm-goal-edit{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-4px 0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);vertical-align:middle;cursor:pointer;}
-.mm-goal-edit:hover,.mm-goal-edit[aria-expanded="true"]{background:var(--hover-bg);color:var(--text);}
-.mm-goal-edit:focus-visible{outline:3px solid var(--text);outline-offset:2px;}
 .mm-close{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;}
-.mm-progress-link{display:inline;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px;cursor:pointer;}
-.mm-progress-link:hover{text-decoration-color:currentColor;}
-.mm-progress-link:focus-visible{outline:3px solid var(--text);outline-offset:2px;border-radius:2px;}
-.mm-primary{background:var(--text);border-color:var(--text);color:var(--bg);}
-.mm-primary:hover{background:var(--text);opacity:.88;}
-.mm-goal-form{display:flex;flex-direction:column;gap:8px;}
-.mm-goal-form label{font-size:13px;font-weight:600;}
-.mm-goal-form input{box-sizing:border-box;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font:inherit;font-size:14px;}
-.mm-goal-form button{align-self:flex-start;}
 /* The modal is #mainChat itself, so upstream's chat keeps working inside it.
    Below 200, where upstream's menus and dialogs start. */
 #mmModalBar{display:none;}
@@ -117,7 +111,10 @@ body.mm-modal.mm-loading main.main.showing-mindmap > #mainChat{visibility:hidden
   .mm-modal-heading{align-items:flex-start;text-align:left;}
   .mm-modal-centre .mm-dot,.mm-modal-centre .mm-badge{position:static;margin:0;transform:none;flex:none;}
 }
-.mm-modal-heading strong{max-width:100%;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mm-modal-title{max-width:100%;padding:2px 8px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text;}
+.mm-modal-title:hover{border-color:var(--border);}
+.mm-modal-title:focus-visible{outline:3px solid var(--text);outline-offset:2px;}
+.mm-modal-title-input{width:min(480px,60vw);box-sizing:border-box;padding:2px 8px;border:1px solid var(--accent,#2563eb);border-radius:6px;background:var(--input-bg);color:var(--text);font:inherit;font-size:15px;font-weight:700;text-align:center;}
 #mmModalBar .mm-close{flex:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);}
 .mm-empty{color:var(--muted);font-size:14px;white-space:nowrap;}
 @media (max-width:900px){.mm-body{flex-direction:column;}.mm-side{flex:none;width:100%;}}

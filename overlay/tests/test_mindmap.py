@@ -38,9 +38,7 @@ def _install_stubs() -> None:
     profiles.set_request_profile = lambda name: stubs.update(set=name)
     auth = types.ModuleType("api.auth")
     auth._trusted_auth_bound_profile = lambda _handler: stubs["bound"]
-    config = types.ModuleType("api.config")
-    config.STATE_DIR = tempfile.mkdtemp()
-    sys.modules.update({"api": api, "api.auth": auth, "api.config": config, "api.helpers": helpers,
+    sys.modules.update({"api": api, "api.auth": auth, "api.helpers": helpers,
                         "api.models": models, "api.profiles": profiles})
 
 
@@ -230,53 +228,6 @@ class Progress(unittest.TestCase):
 
     def test_structured_content_is_read_and_redacted(self):
         self.assertEqual(overview._progress([('[{"type": "text", "text": "看圖 sk-secret"}]',)]), "看圖 [REDACTED]")
-
-
-class Goals(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        patch = unittest.mock.patch.object(overview, "STATE_DIR", self.tmp.name)
-        patch.start()
-        self.addCleanup(patch.stop)
-        overview._goals = None
-        stubs.update(active="default")
-
-    def test_a_goal_survives_a_restart_and_is_private(self):
-        self.assertIsNone(overview.set_goal({"session_id": "s", "goal": " 手寫 目標 "}))
-        overview._goals = None
-        self.assertEqual(overview._goal_of("default", "s"), "手寫 目標")
-        self.assertEqual((Path(self.tmp.name) / overview.GOALS_FILE).stat().st_mode & 0o777, 0o600)
-
-    def test_goals_are_per_profile(self):
-        overview.set_goal({"session_id": "s", "goal": "x"})
-        self.assertEqual(overview._goal_of("other", "s"), "")
-
-    def test_empty_goal_returns_to_the_title(self):
-        overview.set_goal({"session_id": "s", "goal": "x"})
-        overview.set_goal({"session_id": "s", "goal": "  "})
-        self.assertEqual(overview._goal_of("default", "s"), "")
-
-    def test_goal_is_redacted_and_bounded(self):
-        overview.set_goal({"session_id": "s", "goal": "sk-secret" + "y" * 999})
-        goal = overview._goal_of("default", "s")
-        self.assertTrue(goal.startswith("[REDACTED]"))
-        self.assertLessEqual(len(goal), overview.GOAL_LIMIT)
-
-    def test_bad_requests_and_a_full_store_are_refused(self):
-        self.assertTrue(overview.set_goal({"goal": "x"}))
-        self.assertTrue(overview.set_goal({"session_id": "s", "goal": 1}))
-        with unittest.mock.patch.object(overview, "MAX_GOALS", 1):
-            self.assertIsNone(overview.set_goal({"session_id": "s", "goal": "x"}))
-            self.assertIsNone(overview.set_goal({"session_id": "s", "goal": "y"}))
-            self.assertTrue(overview.set_goal({"session_id": "t", "goal": "x"}))
-
-    def test_a_corrupt_file_is_kept_aside_not_overwritten(self):
-        path = Path(self.tmp.name) / overview.GOALS_FILE
-        path.write_text("{oops")
-        with self.assertLogs("horo_overview", "WARNING"):
-            overview.set_goal({"session_id": "s", "goal": "x"})
-        self.assertEqual(path.with_suffix(".bad").read_text(), "{oops")
 
 
 class CliRow(unittest.TestCase):

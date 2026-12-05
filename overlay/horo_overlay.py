@@ -361,6 +361,10 @@ MINDMAP = HERE / "mindmap"
 shutil.copy(MINDMAP / "horo_overview.py", ROOT / "api" / "horo_overview.py")
 shutil.copy(MINDMAP / "mindmap.js", ROOT / "static" / "mindmap.js")
 shutil.copy(MINDMAP / "mindmap.css", ROOT / "static" / "mindmap.css")
+# The kanban office beside the map; its art is made by office/make_sprites.py.
+shutil.copy(MINDMAP / "horo_workers.py", ROOT / "api" / "horo_workers.py")
+shutil.copy(MINDMAP / "office.js", ROOT / "static" / "office.js")
+shutil.copy(HERE / "office" / "office-sprites.png", ROOT / "static" / "office-sprites.png")
 ok("mind map files")
 edit("api/routes.py",
      '    if parsed.path == "/api/session":\n        return _handle_session_get(handler, parsed)\n',
@@ -385,13 +389,14 @@ edit("api/routes.py", '    """Handle all POST routes. Returns True if handled, F
      '        if refused:\n'
      '            arm_connection_close_if_body_pending(handler)\n'
      '            return bad(handler, refused, 403)\n')
+# Under /api/kanban, so the admin policy's kanban switch covers the office too.
 edit("api/routes.py",
-     '    if parsed.path == "/api/session/rename":\n        try:\n            require(body, "session_id", "title")\n',
-     '    if parsed.path == "/api/horo/goal":\n'
-     '        from api.horo_overview import set_goal\n'
-     '        refused = set_goal(body)\n'
-     '        return bad(handler, refused) if refused else j(handler, {"ok": True})\n'
-     '    if parsed.path == "/api/session/rename":\n        try:\n            require(body, "session_id", "title")\n')
+     '    if parsed.path.startswith("/api/kanban/"):\n        from api.kanban_bridge import handle_kanban_get\n',
+     '    if parsed.path == "/api/kanban/workers":\n'
+     '        from api.horo_workers import build as _horo_workers\n'
+     '        _payload, _status = _horo_workers(handler)\n'
+     '        return j(handler, _payload, status=_status)\n\n'
+     '    if parsed.path.startswith("/api/kanban/"):\n        from api.kanban_bridge import handle_kanban_get\n')
 edit("api/routes.py",
      '        for row in get_cli_sessions(all_profiles=all_profiles):\n'
      '            if row.get("session_id") == session_id:\n'
@@ -458,6 +463,7 @@ edit("static/index.html", '<link rel="stylesheet" href="static/style.css?v=__WEB
      '<link rel="stylesheet" href="static/mindmap.css?v=__WEBUI_VERSION__">\n')
 edit("static/index.html", '<script src="static/panels.js?v=__WEBUI_VERSION__" defer></script>\n',
      '<script src="static/mindmap.js?v=__WEBUI_VERSION__" defer></script>\n'
+     '<script src="static/office.js?v=__WEBUI_VERSION__" defer></script>\n'
      '<script src="static/panels.js?v=__WEBUI_VERSION__" defer></script>\n')
 
 # ── 8. Admin policy ──────────────────────────────────────────────────────

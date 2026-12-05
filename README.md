@@ -25,7 +25,8 @@ committed here**. The default branch, `horo`, holds only the tooling:
 | Path | What it does |
 |---|---|
 | `overlay/horo_overlay.py` | Packaging, metadata, launcher and outbound-traffic changes applied to an upstream checkout; hangs the mind map on upstream's panels and the admin policy on its settings and dispatch |
-| `overlay/mindmap/` | The agent mind map: `/api/horo/overview` read model, panel script and styles |
+| `overlay/mindmap/` | The agent mind map: `/api/horo/overview` read model, panel script and styles; the kanban office (`/api/kanban/workers`, `office.js`) |
+| `overlay/office/` | The kanban office's art, the script that makes it from Pixel Agents', and its notice |
 | `overlay/policy/` | The admin policy: loading and enforcement (`horo_policy.py`), locked chips and the no-policy page |
 | `overlay/security_bump.py` | Raises Python dependency floors that admit a vulnerable version |
 | `overlay/vendor_assets.py` | Self-hosts every front-end library at its lowest advisory-free release; rebuilds Mermaid from a lockfile |
@@ -114,10 +115,9 @@ from the last 7 days: which run, which wait for you, what changed since you
 looked. A profile with nothing active in the chosen time range is left off. The page opens on the map, over whatever session upstream restores, unless
 `?panel=` names another panel or its tab is hidden. A login bound to one profile, or a server isolated to one, sees only that
 profile's sessions. Selecting a card uses only the overview, so it loads no transcript and
-leaves the active profile alone. The detail card edits the goal, and its progress
-line opens the workspace; requests for another profile go through `X-Horo-Profile`, a
+leaves the active profile alone. Requests for another profile go through `X-Horo-Profile`, a
 per-request override checked after authentication that refuses what
-`/api/profile/switch` refuses. Ctrl/Cmd-click, Enter or the progress line
+`/api/profile/switch` refuses. Ctrl/Cmd-click, Enter or a double click
 lays upstream's chat view over the map as a full-screen workspace, which does
 switch the active profile; the close button or Esc comes back without repainting
 the map, and keeps the card selected. With a card selected, the arrow keys move
@@ -131,7 +131,21 @@ Double-clicking a
 profile (or Enter on it) starts a session there with upstream's New Chat, in that
 profile's last workspace, and opens it as the workspace; an empty one the map
 started before is reused. Its card appears once it has a message, and is
-selected when the workspace closes.
+selected when the workspace closes. Clicking the workspace's title renames the
+session with upstream's rename, as a double click on the chat's title bar does;
+a session the WebUI holds read-only opens no editor.
+
+Beside the map, the kanban office shows whether each kanban worker is busy: every
+assignee of the active board, and every profile, is a pixel character with a desk
+(`/api/kanban/workers`, `overlay/mindmap/horo_workers.py`, polled every 10 s). A
+worker with a running task and recent activity types at its desk; one whose
+running task has shown no activity for 10 minutes sits still under "…"; one with
+only blocked tasks turns round under "!"; the rest wander the lounge. A list under
+the picture says the same in words, with the task titles and the queue. A board
+that cannot be read shows an error, never an idle office. The office is gone when
+the kanban tab is hidden or the admin policy blocks kanban, as its API sits under
+`/api/kanban`. Its art, `office-sprites.png`, is made from Pixel Agents' (MIT) by
+`overlay/office/make_sprites.py`; see `overlay/office/NOTICE`.
 
 A card's profile is the one whose `state.db` holds the session, and the
 workspace opens in that profile or not at all: if the WebUI has the session
@@ -179,7 +193,7 @@ machine. An admin who wants to restrict nothing still installs `{"version": 1}`.
 | `version` | Required; only `1` |
 | `settings` | Forced values for upstream's own settings (`hide_composer_*`, `check_for_updates`, …), by upstream's names and checked against upstream's types. Every reader of settings sees them, the server included; none is ever written to the user's `settings.json`, and the user cannot change them. Not `hidden_tabs`, `tab_order` or the password |
 | `hide_tabs` | Tabs hidden on top of the user's own choice: `mindmap` `memory` `tasks` `kanban` `workspaces` `profiles` `insights` `logs` `todos` `settings`. Never `chat` or `skills`. Only the policy can hide `settings`; a hidden panel has no other way in (shortcut, `?panel=`, buttons) |
-| `block_features` | APIs answering 403, and their tab hidden: `kanban` `tasks` `memory` `insights` `logs` `terminal` `mcp` `extensions` (the path prefixes are in `overlay/policy/horo_policy.py`). Only features the chat, sessions, workspaces and the mind map do not use; each is tested blocked, all at once, in the browser smoke test |
+| `block_features` | APIs answering 403, and their tab hidden: `kanban` `tasks` `memory` `insights` `logs` `terminal` `mcp` `extensions` (the path prefixes are in `overlay/policy/horo_policy.py`). Only features the chat, sessions, workspaces and the mind map do not use (blocking `kanban` removes the map's kanban office); each is tested blocked, all at once, in the browser smoke test |
 | `allow_commands` | Slash commands the user may run. **Absent: every command works**, as upstream ships it. Present: only those listed, plus `/help` which always works; every other command, including ones a later upstream adds, shows "此指令已被管理員停用" instead of running or reaching the agent, and leaves the dropdown. Canonical names only (`compress`, not `compact`). `skills` covers `/skills`, `/use`, every `/<skill>` and skill bundle; `plugins` covers every plugin command |
 
 The file is refused — and the WebUI with it — when it is missing, unreadable
