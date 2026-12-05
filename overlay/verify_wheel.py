@@ -87,6 +87,11 @@ import api.updates as u
 out["badge"] = u._detect_webui_version()
 import api
 out["site"] = str(Path(api.__file__).resolve().parent.parent)
+try:
+    import api.streaming as st
+    out["prompt"] = st._webui_ephemeral_system_prompt(None, {"source": "webui"}, {})
+except Exception as e:
+    out["prompt"] = f"ERROR {type(e).__name__}: {e}"
 print("JSON" + json.dumps(out))
 '''
     r = run(str(py), "-c", probe)
@@ -98,6 +103,9 @@ print("JSON" + json.dumps(out))
     check(data["name"] == DIST, "distribution name", data["name"])
     check(data["version"] == EXPECTED, "distribution version", data["version"])
     check(data["badge"] == f"v{EXPECTED}", "settings badge version", data["badge"])
+    prompt = data.get("prompt", "")
+    check("MEDIA:/absolute/path" in prompt and "self-contained" in prompt,
+          "the agent's per-turn prompt says how to show files with MEDIA:", prompt[-300:])
     check(data["license"], "MIT license shipped in dist-info")
     check(TOP_LEVEL <= set(data["top"]), "server, launcher and assets ship", str(data["top"]))
     check(not set(data["top"]) & AGENT_TOP_LEVEL, "no top-level module collides with horo-next",
