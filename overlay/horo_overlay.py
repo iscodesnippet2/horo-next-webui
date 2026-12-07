@@ -595,6 +595,33 @@ edit("static/messages.js",
      "  if(text.startsWith('/')&&!literalSlash&&await _horoRefuseBlockedCommand(text))return;\n")
 ok("admin policy: slash commands")
 
+# ── 9. Tell the agent how to show files ──────────────────────────────────
+# The WebUI renders MEDIA:/absolute/path as an inline preview, but nothing tells
+# the model so: it builds the agent with platform="webui", and hermes-agent
+# dropped its "webui" platform hint on 2026-08-29 (ccc367dce0), so horo-next
+# 0.21.5 and later have none. Without it the model pastes paths or writes
+# ![alt](/path), which the WebUI does not serve. The hint goes in the WebUI's
+# own per-turn prompt and describes this renderer (static/ui.js
+# _inlineMediaHtmlForRef): HTML runs in a sandboxed srcdoc iframe, so relative
+# assets never load; remote images fall outside img-src and become links. It is
+# fixed text, so the shared prompt prefix stays cacheable.
+_MEDIA_PROMPT = '''
+_HORO_MEDIA_PROMPT = """
+WebUI file display (horo-next-webui):
+- To show the user a file you made or found, put MEDIA:/absolute/path/to/file on its own line in your reply. The path must be absolute and on this machine; write the file first, then reference it.
+- Images, SVG, HTML, PDF, audio, video, CSV, .diff/.patch and .excalidraw files render inline; any other file appears as a download link.
+- HTML renders in a sandboxed frame from the file's text alone: make it self-contained (inline CSS and JavaScript, images as data: URIs). Relative links to other files will not load.
+- Do not use Markdown image or link syntax such as ![alt](/path) for local files, and do not paste a file's contents when the user asked to see the file.
+- Remote images are not loaded in this WebUI; save a local copy and use MEDIA: with its path.
+- Hermes configuration and secret files (.env, auth.json, config files) are refused; never reference them.
+""".strip()
+
+
+def _webui_ephemeral_system_prompt('''
+edit("api/streaming.py", "\n\ndef _webui_ephemeral_system_prompt(", _MEDIA_PROMPT)
+edit("api/streaming.py", "    parts.append(_WEBUI_PROGRESS_PROMPT)\n",
+     "    parts.append(_WEBUI_PROGRESS_PROMPT)\n    parts.append(_HORO_MEDIA_PROMPT)  # horo-next-webui\n")
+
 # ── Postconditions ───────────────────────────────────────────────────────
 try:
     from packaging.requirements import Requirement
@@ -662,6 +689,9 @@ for path, marker in (("server.py", "_horo_refusal(parsed.path)"), ("api/routes.p
                      ("static/messages.js", "_horoRefuseBlockedCommand(text)")):
     if marker not in (ROOT / path).read_text(encoding="utf-8"):
         fail(f"{path}: admin policy hook missing")
+
+if "parts.append(_HORO_MEDIA_PROMPT)" not in (ROOT / "api" / "streaming.py").read_text(encoding="utf-8"):
+    fail("api/streaming.py: the MEDIA hint is not in the per-turn prompt")
 
 boot = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
 if "curl -fsSL" in boot:
