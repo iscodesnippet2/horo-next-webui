@@ -9,9 +9,10 @@ is specific to one product.
 An unofficial PyPI repackaging of [Hermes WebUI](https://github.com/nesquena/hermes-webui)
 (MIT), the browser front end for Hermes Agent. Upstream's own wheel cannot start
 its server. horo-next-webui rebuilds each upstream tag as a wheel that installs
-with pip and works offline, and adds two features, the agent mind map
-([`overlay/mindmap/`](../overlay/mindmap/)) and the admin policy
-([`overlay/policy/`](../overlay/policy/), below). Every change is in
+with pip and works offline, and adds three features, the agent mind map
+([`overlay/mindmap/`](../overlay/mindmap/)), the admin policy
+([`overlay/policy/`](../overlay/policy/), below) and two front-end-only chat-view aids
+([`overlay/chat/`](../overlay/chat/)). Every change is in
 [`overlay/horo_overlay.py`](../overlay/horo_overlay.py) and
 [`overlay/vendor_assets.py`](../overlay/vendor_assets.py), with the reason for
 each.
