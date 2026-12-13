@@ -7,8 +7,8 @@ front end for Hermes Agent (packaged as horo-next). Upstream ships packaging
 metadata but publishes no maintained wheel, and its launcher assumes a source
 checkout: from site-packages it would pipe a GitHub installer into bash and
 create a virtualenv inside site-packages. This overlay changes packaging and
-launch only, with two deliberate exceptions: the agent mind map (section 7)
-and the admin policy (section 8).
+launch only, with three deliberate exceptions: the agent mind map (section 7),
+the admin policy (section 8) and the chat-view aids (section 10).
 
 Two kinds of step, deliberately treated differently (as in horo-next):
 
@@ -622,6 +622,21 @@ edit("api/streaming.py", "\n\ndef _webui_ephemeral_system_prompt(", _MEDIA_PROMP
 edit("api/streaming.py", "    parts.append(_WEBUI_PROGRESS_PROMPT)\n",
      "    parts.append(_WEBUI_PROGRESS_PROMPT)\n    parts.append(_HORO_MEDIA_PROMPT)  # horo-next-webui\n")
 
+# ── 10. Chat view: composer expand and message rail ──────────────────────
+# Two aids in new files (chat/horo_chat.js, .css); upstream gets two tags. The
+# script reaches upstream by name only — the names checked below — so a rename
+# upstream stops the build instead of leaving a dead button.
+CHAT = HERE / "chat"
+shutil.copy(CHAT / "horo_chat.js", ROOT / "static" / "horo_chat.js")
+shutil.copy(CHAT / "horo_chat.css", ROOT / "static" / "horo_chat.css")
+ok("chat view files")
+edit("static/index.html", '<script src="static/horo_policy.js?v=__WEBUI_VERSION__"></script>\n',
+     '<script src="static/horo_policy.js?v=__WEBUI_VERSION__"></script>\n'
+     '<link rel="stylesheet" href="static/horo_chat.css?v=__WEBUI_VERSION__">\n')
+edit("static/index.html", '<script src="static/outline.js?v=__WEBUI_VERSION__" defer></script>\n',
+     '<script src="static/outline.js?v=__WEBUI_VERSION__" defer></script>\n'
+     '<script src="static/horo_chat.js?v=__WEBUI_VERSION__" defer></script>\n')
+
 # ── Postconditions ───────────────────────────────────────────────────────
 try:
     from packaging.requirements import Requirement
@@ -689,6 +704,25 @@ for path, marker in (("server.py", "_horo_refusal(parsed.path)"), ("api/routes.p
                      ("static/messages.js", "_horoRefuseBlockedCommand(text)")):
     if marker not in (ROOT / path).read_text(encoding="utf-8"):
         fail(f"{path}: admin policy hook missing")
+
+# What horo_chat.js calls or reads by name, and the markup it hangs on.
+_CHAT_NEEDS = {
+    "static/ui.js": ("const S=", "function renderMessages(", "function _getVisibleMessagesWithIdx(",
+                     "async function jumpToTurnQuestion(questionRawIdx, assistantRawIdx)", "function msgContent(",
+                     "function _rowCurrentRawIdx(", "function _repinMessagesAfterComposerResize(",
+                     "function _stripWorkspaceDisplayPrefix(", "function _stripAttachedFilesMarkerForDisplay(",
+                     "row.id=_userMessageDomId(rawIdx);", "row.dataset.msgIdx=rawIdx;"),
+    "static/messages.js": ("function autoResize(){", "el.style.height=Math.min(el.scrollHeight,200)+'px';"),
+    "static/sessions.js": ("let _messagesTruncated = false;", "async function _ensureAllMessagesLoaded() {"),
+    "static/index.html": ('<div class="messages-shell">', '<div class="messages" id="messages">',
+                          '<div class="messages-inner" id="msgInner"></div>', '<div class="composer-box" id="composerBox">',
+                          '<textarea id="msg" '),
+}
+for path, needles in _CHAT_NEEDS.items():
+    text = (ROOT / path).read_text(encoding="utf-8")
+    for needle in needles:
+        if needle not in text:
+            fail(f"{path}: horo_chat.js relies on {needle!r}, which is gone")
 
 if "parts.append(_HORO_MEDIA_PROMPT)" not in (ROOT / "api" / "streaming.py").read_text(encoding="utf-8"):
     fail("api/streaming.py: the MEDIA hint is not in the per-turn prompt")

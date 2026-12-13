@@ -1,0 +1,98 @@
+/* horo-next-webui: composer expand toggle and user-message rail (horo_chat.js).
+   Colours and radii come from upstream's theme variables, so every skin and
+   both light and dark follow without overrides. */
+
+/* ── Composer expand ─────────────────────────────────────────────────────── */
+.composer-box.horo-has-expand textarea#msg{padding-right:44px;}
+.chat-content-rtl .composer-box.horo-has-expand textarea#msg{padding-right:16px;padding-left:44px;}
+.horo-composer-expand{
+  position:absolute;right:8px;top:6px;z-index:3;
+  width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  background:transparent;color:var(--muted);cursor:pointer;
+  transition:color .12s,background .12s,border-color .12s;
+}
+.chat-content-rtl .horo-composer-expand{right:auto;left:8px;}
+.horo-composer-expand:hover{color:var(--text);background:var(--hover-bg);}
+.horo-composer-expand:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+.horo-composer-expand[aria-expanded="true"]{color:var(--accent-text);background:var(--accent-bg);border-color:var(--accent-bg-strong);}
+/* !important outranks the inline height autoResize() writes: expanded stays expanded. */
+.composer-box.horo-composer-expanded textarea#msg{
+  height:min(52vh,520px)!important;min-height:min(52vh,520px)!important;max-height:none!important;
+  field-sizing:fixed!important;
+}
+@supports (height:1dvh){
+  .composer-box.horo-composer-expanded textarea#msg{height:min(52dvh,520px)!important;min-height:min(52dvh,520px)!important;}
+}
+@media (max-width:640px){
+  .composer-box.horo-composer-expanded textarea#msg{height:min(38vh,320px)!important;min-height:min(38vh,320px)!important;}
+  @supports (height:1dvh){
+    .composer-box.horo-composer-expanded textarea#msg{height:min(38dvh,320px)!important;min-height:min(38dvh,320px)!important;}
+  }
+  .composer-box.horo-has-expand textarea#msg{padding-right:40px;}
+  .horo-composer-expand{right:4px;width:32px;height:32px;}
+}
+
+/* ── User-message rail ───────────────────────────────────────────────────── */
+.horo-msg-rail-wrap{
+  position:absolute;right:14px;top:64px;bottom:112px;width:16px;z-index:9;
+  display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;
+}
+.horo-msg-rail-wrap[hidden]{display:none;}
+.messages-shell.chat-todos-visible .horo-msg-rail-wrap{top:calc(var(--chat-todos-h,36px) + 56px);}
+.horo-msg-rail-wrap > *{pointer-events:auto;}
+.horo-msg-rail-more{
+  flex:none;width:18px;height:18px;padding:0;border:1px solid var(--border2);border-radius:999px;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--surface);color:var(--muted);cursor:pointer;
+}
+.horo-msg-rail-more[hidden]{display:none;}
+.horo-msg-rail-more:hover:not(:disabled){color:var(--text);border-color:var(--border);}
+.horo-msg-rail-more:disabled{opacity:.45;cursor:default;}
+.horo-msg-rail-more:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+.horo-msg-rail{
+  position:relative;flex:1;min-height:40px;width:100%;cursor:pointer;border-radius:8px;outline:none;
+  touch-action:none;
+}
+.horo-msg-rail:focus-visible{box-shadow:0 0 0 2px var(--accent);}
+.horo-msg-rail-track{position:absolute;inset:4px 0;}
+.horo-msg-rail-track::before{
+  content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;transform:translateX(-50%);
+  background:var(--border2);
+}
+.horo-msg-rail-ticks{position:absolute;inset:0;}
+.horo-msg-tick,.horo-msg-rail-current,.horo-msg-rail-cursor{
+  position:absolute;left:50%;height:2px;border-radius:999px;transform:translate(-50%,-50%);
+}
+.horo-msg-tick{width:8px;background:var(--muted);opacity:.55;transition:opacity .12s;}
+.horo-msg-rail:hover .horo-msg-tick{opacity:.8;}
+.horo-msg-rail-wrap.is-dense .horo-msg-tick{width:6px;}
+.horo-msg-rail-current{width:14px;height:3px;background:var(--accent);display:none;}
+.horo-msg-rail-current.is-on{display:block;}
+.horo-msg-rail-cursor{width:16px;height:2px;background:var(--text);display:none;}
+.horo-msg-rail-cursor.is-on{display:block;}
+.horo-msg-rail-tip{
+  position:absolute;right:calc(100% + 8px);width:max-content;max-width:min(280px,60vw);
+  padding:6px 10px;border:1px solid var(--border2);border-radius:8px;
+  background:var(--surface);color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,.18);
+  font-size:12px;line-height:1.45;pointer-events:none;
+  display:flex;flex-direction:column;gap:2px;
+}
+.horo-msg-rail-tip[hidden]{display:none;}
+.horo-msg-rail-tip-num{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.horo-msg-rail-tip-text{overflow-wrap:anywhere;}
+.horo-msg-rail-tip-here{font-size:11px;color:var(--accent-text);}
+
+/* Narrow: a thinner rail. Phones: none (the transcript needs the edge for scrolling). */
+@media (max-width:900px){
+  .horo-msg-rail-wrap{right:8px;width:12px;}
+  .horo-msg-tick{width:6px;}
+  .horo-msg-rail-current{width:10px;}
+  .horo-msg-rail-cursor{width:12px;}
+}
+@media (max-width:640px){
+  .horo-msg-rail-wrap{display:none!important;}
+}
+@media (prefers-reduced-motion:reduce){
+  .horo-msg-tick,.horo-composer-expand{transition:none;}
+}

@@ -15,7 +15,7 @@ It listens on `127.0.0.1:8787` unless told otherwise: `hermes-webui --host 0.0.0
 
 ## What differs from upstream
 
-Packaging and launch, plus two features: an agent mind map across profiles, and an admin policy. Everything else behaves as upstream.
+Packaging and launch, plus three features: an agent mind map across profiles, an admin policy, and chat-view aids (an expandable composer and a rail to jump between your messages). Everything else behaves as upstream.
 
 - **Works offline.** Prism, xterm, Mermaid and PDF.js are served from the wheel instead of cdn.jsdelivr.net.
 - **No known advisories in shipped code at release time**, in OSV or Sonatype's public data. Every front-end library is moved to the lowest clean release, and Mermaid is rebuilt from a lockfile so the DOMPurify it embeds is a fixed release too. Python dependency floors that admit a vulnerable version are raised. Each release notes exactly what changed.

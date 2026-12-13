@@ -28,6 +28,7 @@ committed here**. The default branch, `horo`, holds only the tooling:
 | `overlay/mindmap/` | The agent mind map: `/api/horo/overview` read model, panel script and styles; the kanban office (`/api/kanban/workers`, `office.js`) |
 | `overlay/office/` | The kanban office's art, the script that makes it from Pixel Agents', and its notice |
 | `overlay/policy/` | The admin policy: loading and enforcement (`horo_policy.py`), locked chips and the no-policy page |
+| `overlay/chat/` | Chat-view aids: the composer expand button and the user-message rail |
 | `overlay/security_bump.py` | Raises Python dependency floors that admit a vulnerable version |
 | `overlay/vendor_assets.py` | Self-hosts every front-end library at its lowest advisory-free release; rebuilds Mermaid from a lockfile |
 | `overlay/mermaid/` | The Mermaid build: entry point, `package.json`, committed `package-lock.json` |
@@ -54,11 +55,12 @@ Security policy: [SECURITY.md](SECURITY.md). For a reviewer: [docs/security-revi
 
 ## Principles
 
-**Packaging and launch, plus two features.** Product behaviour is upstream's,
-with two exceptions: the agent mind map, new files under `overlay/mindmap/` hung
-on a handful of exact anchors, and the admin policy (`overlay/policy/`), which
+**Packaging and launch, plus three features.** Product behaviour is upstream's,
+with three exceptions: the agent mind map, new files under `overlay/mindmap/` hung
+on a handful of exact anchors; the admin policy (`overlay/policy/`), which
 locks upstream's own settings and tabs and blocks feature APIs, and without
-which the WebUI refuses to serve. The launcher
+which the WebUI refuses to serve; and two chat-view aids (`overlay/chat/`), a
+composer expand button and a message rail, hung on two tags. The launcher
 is changed because, installed from a wheel, upstream's would pipe a GitHub
 installer into bash or create a virtualenv inside site-packages; it also takes
 `--host` and `--port`, and refuses a port another service holds, naming a free
@@ -224,6 +226,30 @@ button leaves the `horo` / `hermes` CLI able to do the same. One policy applies
 to every WebUI that reads it; there is no per-user or per-group policy, and
 which settings a user may still change is not yet configurable beyond hiding the
 settings panel. The design and its decisions: [docs/admin-policy-design.md](docs/admin-policy-design.md).
+
+## Chat view aids
+
+**Composer expand.** A button at the composer's top right (or Alt+Shift+E in
+the composer) switches the message box between upstream's auto-sized height and
+a tall one: about half the window, less on a phone. While tall, typing, pasting
+or sending does not shrink it; switching back hands the height to upstream's
+auto-sizing again. The button's icon, `aria-expanded`, label and tooltip follow
+the state. It is not remembered across reloads.
+
+**Message rail.** Beside the transcript, one tick per message a person sent
+(the agent's replies, tool output and wake-ups have none). Hover or focus shows
+which one and how it starts; the current one is marked. A click, or arrow keys
+then Enter, jumps to it through upstream's own "back to the question" jump, so
+rows the virtualized transcript or the render window has not mounted are
+reached too. Ticks are spaced by order, not by height, and when they would be
+closer than 6 px only a sample is drawn; the pointer still picks the nearest
+message. A history loaded only in part shows a button that loads the rest
+(not during a reply). The rail follows sends, session switches and reloads,
+steps around the workspace panel's edge handle, is thinner below 900 px and
+hidden at 640 px and below.
+
+Both are new files; the overlay adds a stylesheet and a script tag, and stops
+the build if any upstream name the script relies on has moved.
 
 ## What it does not cover
 

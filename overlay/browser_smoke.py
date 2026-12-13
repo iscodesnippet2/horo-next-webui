@@ -239,6 +239,103 @@ RENAME_PROBE = r"""async () => {
   return out;
 }"""
 
+# The chat view's aids (overlay/chat/horo_chat.js) on a long, virtualized transcript
+# put in place of the session's messages and restored after: the rail has a tick per
+# message a person sent, sampled when they would crowd, and reaches unmounted rows;
+# the composer's expand button holds its height against autoResize until let go.
+CHAT_PROBE = r"""async () => {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const until = async (fn, ms = 5000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { try { if (fn()) return true; } catch (e) {} await wait(50); }
+    return false;
+  };
+  const out = {};
+  if (typeof _currentPanel !== 'undefined' && _currentPanel !== 'chat') await switchPanel('chat');
+  if (!S.session) await newSession();
+  const box = document.getElementById('messages');
+  const railEl = () => document.getElementById('horoMsgRail');
+  const wrap = () => document.querySelector('.horo-msg-rail-wrap');
+  const saved = {messages: S.messages, virt: window._virtualizeTranscript};
+  // A long transcript, virtualized: most rows are not mounted.
+  const N = 120, msgs = [];
+  for (let i = 0; i < N; i++) {
+    msgs.push({role: 'user', content: `問題 ${i + 1}：` + '請說明這一段。'.repeat(1 + i % 3), timestamp: 1e9 + i * 10});
+    msgs.push({role: 'assistant', content: `回答 ${i + 1}\n\n` + '內容 '.repeat(120), timestamp: 1e9 + i * 10 + 1});
+  }
+  window._virtualizeTranscript = true;
+  S.messages = msgs;
+  _messageVirtualWindowKey = '';
+  renderMessages();
+  scrollToBottom();
+  await until(() => !wrap().hidden && railEl().getAttribute('aria-valuemax') === String(N));
+  await wait(400);
+  const trackH = document.querySelector('.horo-msg-rail-track').clientHeight;
+  out.rail = {
+    shown: !wrap().hidden && getComputedStyle(wrap()).display !== 'none',
+    max: railEl().getAttribute('aria-valuemax'),
+    ticks: document.querySelectorAll('.horo-msg-tick').length,
+    cap: Math.max(1, Math.floor(trackH / HoroChat.RAIL_MIN_GAP)),
+    dense: wrap().classList.contains('is-dense'),
+    mounted: document.querySelectorAll('#msgInner [data-msg-idx]').length,
+    firstMounted: !!document.getElementById('msg-user-0'),
+    current: railEl().getAttribute('aria-valuenow'),
+  };
+  // Hover shows the start of the message.
+  const tr = document.querySelector('.horo-msg-rail-track').getBoundingClientRect();
+  railEl().dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: tr.left + 4, clientY: tr.top + 1}));
+  const tip = document.getElementById('horoMsgRailTip');
+  out.tip = {shown: !tip.hidden, text: tip.textContent};
+  railEl().dispatchEvent(new PointerEvent('pointerleave', {bubbles: true}));
+  out.tipGone = tip.hidden;
+  // A click on the first tick reaches the unmounted first message.
+  railEl().dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: tr.left + 4, clientY: tr.top + 1}));
+  const inView = (id) => {
+    const r = document.getElementById(id); if (!r) return false;
+    const a = r.getBoundingClientRect(), b = box.getBoundingClientRect();
+    return a.top >= b.top - 1 && a.top < b.bottom - 20;
+  };
+  out.jumpFirst = await until(() => inView('msg-user-0'), 6000);
+  await wait(500);
+  out.currentAfterJump = railEl().getAttribute('aria-valuenow');
+  // A middle one, by keyboard: focus, End, a few Ups, Enter.
+  railEl().focus();
+  for (const key of ['End', 'ArrowUp', 'ArrowUp', 'Enter']) railEl().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+  out.jumpKeys = await until(() => inView(`msg-user-${(N - 3) * 2}`), 6000);
+  railEl().blur();
+  // A new message gets a tick.
+  S.messages = msgs.concat([{role: 'user', content: '新的問題', timestamp: 2e9}]);
+  renderMessages();
+  out.afterSend = await until(() => railEl().getAttribute('aria-valuemax') === String(N + 1));
+  // A truncated history offers to load the rest.
+  _messagesTruncated = true; renderMessages();
+  out.more = await until(() => !document.getElementById('horoMsgRailMore').hidden);
+  _messagesTruncated = false; renderMessages();
+  out.moreGone = await until(() => document.getElementById('horoMsgRailMore').hidden);
+  // Composer expand.
+  const ta = document.getElementById('msg'), btn = document.getElementById('horoComposerExpand');
+  const h = () => Math.round(ta.getBoundingClientRect().height);
+  ta.value = 'one line'; autoResize();
+  const small = h();
+  out.btn = {label: btn.getAttribute('aria-label'), title: btn.title, expanded: btn.getAttribute('aria-expanded'),
+             inBox: btn.parentElement.id === 'composerBox'};
+  btn.click();
+  const big = h();
+  ta.value = 'x'; autoResize(); ta.dispatchEvent(new Event('input', {bubbles: true}));
+  await wait(100);
+  const bigAfter = h();
+  out.expanded = {small, big, bigAfter, label: btn.getAttribute('aria-label'), state: btn.getAttribute('aria-expanded')};
+  btn.click();
+  ta.value = 'a\nb\nc\nd'; autoResize();
+  const back = h();
+  ta.value = ''; autoResize();
+  out.collapsed = {back, empty: h(), label: btn.getAttribute('aria-label'), state: btn.getAttribute('aria-expanded')};
+  // Leave the page as it was.
+  S.messages = saved.messages; window._virtualizeTranscript = saved.virt;
+  _messageVirtualWindowKey = ''; renderMessages();
+  return out;
+}"""
+
 failures: list[str] = []
 
 
@@ -484,6 +581,17 @@ with tempfile.TemporaryDirectory() as tmp:
             renamed = page.evaluate(RENAME_PROBE)
             policy = page.evaluate(POLICY_PROBE)
             commands = page.evaluate(COMMAND_PROBE)
+            chat_aids = page.evaluate(CHAT_PROBE)
+            # A phone: no rail, the expand button inside the composer, nothing wider than the screen.
+            page.set_viewport_size({"width": 375, "height": 760})
+            phone = page.evaluate("""() => {
+              const b = document.getElementById('horoComposerExpand').getBoundingClientRect();
+              const box = document.getElementById('composerBox').getBoundingClientRect();
+              return {rail: getComputedStyle(document.querySelector('.horo-msg-rail-wrap')).display,
+                      inside: b.width > 0 && b.left >= box.left && b.right <= box.right && b.top >= box.top,
+                      wide: document.scrollingElement.scrollWidth - innerWidth};
+            }""")
+            page.set_viewport_size({"width": 1280, "height": 720})
             # The first paint, before /api/settings: from the cached policy.
             early = context.new_page()  # same storage: the cached policy
             early.route(lambda url: urlsplit(url).hostname not in ("127.0.0.1", "localhost"), lambda route: route.abort())
@@ -585,6 +693,25 @@ with tempfile.TemporaryDirectory() as tmp:
         check(blocked_page["shown"] and blocked_page["path"] == str(policy_file) and "JSON" in blocked_page["reason"],
               "without a usable policy the page names the policy and the reason", str(blocked_page))
         check(recovered, "a fixed policy recovers on reload, without restarting the server")
+        rail = chat_aids["rail"]
+        check(rail["shown"] and rail["max"] == "120" and 1 <= rail["ticks"] <= rail["cap"] and rail["dense"]
+              and not rail["firstMounted"] and rail["current"] == "120",
+              "the rail has a place for each of 120 messages, draws no more ticks than fit, marks the last", str(rail))
+        check(chat_aids["tip"] == {"shown": True, "text": "1 / 120問題 1：請說明這一段。"} and chat_aids["tipGone"],
+              "hovering the rail previews the message", str(chat_aids["tip"]))
+        check(chat_aids["jumpFirst"] and chat_aids["currentAfterJump"] == "1" and chat_aids["jumpKeys"],
+              "the rail jumps to an unmounted message, by click and by keyboard", str(chat_aids))
+        check(chat_aids["afterSend"] and chat_aids["more"] and chat_aids["moreGone"],
+              "a new message gets a tick; a truncated history offers the rest", str(chat_aids))
+        grow, back = chat_aids["expanded"], chat_aids["collapsed"]
+        check(chat_aids["btn"] == {"label": "放大輸入框", "title": "放大輸入框", "expanded": "false", "inBox": True}
+              and grow["big"] > 250 and grow["bigAfter"] == grow["big"] and grow["state"] == "true"
+              and grow["label"] == "還原輸入框高度" and back["state"] == "false" and grow["small"] < back["back"] < grow["big"]
+              and back["empty"] == grow["small"],
+              "the composer expands, autoResize leaves it expanded, and resizes it again once collapsed",
+              f"{chat_aids['btn']} {grow} {back}")
+        check(phone == {"rail": "none", "inside": True, "wide": 0}, "on a phone the rail is hidden and the composer fits",
+              str(phone))
         check(not external, "no request leaves the machine", ", ".join(sorted(set(external))[:4]))
         check(not main_errors, "no uncaught page errors", " | ".join(main_errors[:3]))
     finally:
