@@ -637,6 +637,38 @@ edit("static/index.html", '<script src="static/outline.js?v=__WEBUI_VERSION__" d
      '<script src="static/outline.js?v=__WEBUI_VERSION__" defer></script>\n'
      '<script src="static/horo_chat.js?v=__WEBUI_VERSION__" defer></script>\n')
 
+# ── Hermes Agent's current SessionDB ─────────────────────────────────────
+# Upstream decides a SessionDB is open by its sqlite `_conn`. horo-next 1.0's
+# SessionDB is a facade over the persistence store with no `_conn` (its
+# __getattr__ raises), so every handle reads as closed: on a reused agent the
+# WebUI closes the handle the agent's persistence is bound to and the next turn
+# fails with "persistence handle used after close". The facade keeps `_closed`.
+edit("api/streaming.py",
+     '    if session_db is None:\n'
+     '        return False\n'
+     '    return getattr(session_db, "_conn", None) is not None\n',
+     '    if session_db is None:\n'
+     '        return False\n'
+     '    try:  # horo-next-webui: horo-next 1.0 SessionDB has `_closed`, not `_conn`\n'
+     '        return not object.__getattribute__(session_db, "_closed")\n'
+     '    except AttributeError:\n'
+     '        return getattr(session_db, "_conn", None) is not None\n')
+
+# ── The Agent installed beside this package ──────────────────────────────
+# Installed as `pip install horo-next horo-next-webui`, the Agent is importable
+# from this interpreter. Upstream first probes directories (~/.hermes/hermes-agent
+# and siblings), so a machine that also has a source checkout there runs the
+# WebUI against that one instead. An explicit HERMES_WEBUI_AGENT_DIR still wins.
+edit("api/startup.py",
+     '        return _AgentDiscovery(explicit_candidate.resolve())\n\n'
+     '    authoritative_candidates = [\n',
+     '        return _AgentDiscovery(explicit_candidate.resolve())\n\n'
+     '    if not explicit:  # horo-next-webui: the Agent beside this package first\n'
+     '        found = python_finder(sys.executable)\n'
+     '        if found:\n'
+     '            return _AgentDiscovery(found, sys.executable)\n\n'
+     '    authoritative_candidates = [\n')
+
 # ── Postconditions ───────────────────────────────────────────────────────
 try:
     from packaging.requirements import Requirement
@@ -726,6 +758,11 @@ for path, needles in _CHAT_NEEDS.items():
 
 if "parts.append(_HORO_MEDIA_PROMPT)" not in (ROOT / "api" / "streaming.py").read_text(encoding="utf-8"):
     fail("api/streaming.py: the MEDIA hint is not in the per-turn prompt")
+
+for path, marker in (("api/streaming.py", 'object.__getattribute__(session_db, "_closed")'),
+                     ("api/startup.py", "found = python_finder(sys.executable)")):
+    if marker not in (ROOT / path).read_text(encoding="utf-8"):
+        fail(f"{path}: horo-next 1.0 compatibility edit missing")
 
 boot = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
 if "curl -fsSL" in boot:
