@@ -129,6 +129,12 @@ time range longer, the right half shorter; the range is
 kept per browser, so a reload shows the last one chosen. The centre stays a little above the
 middle of the view whatever the size of the tree or the scroll, and stays when
 the range has nothing in it.
+
+「精簡」 shows one line a card, about three times as many at once, with the
+selected card in full; the choice is kept in the browser. `/` goes to the search,
+which looks through titles, progress, blockers and profile names of everything
+from the last 7 days, whatever the time range; Enter moves to its first card and
+Esc clears it.
 Double-clicking a
 profile (or Enter on it) starts a session there with upstream's New Chat, in that
 profile's last workspace, and opens it as the workspace; an empty one the map
@@ -248,7 +254,14 @@ message. A history loaded only in part shows a button that loads the rest
 steps around the workspace panel's edge handle, is thinner below 900 px and
 hidden at 640 px and below.
 
-Both are new files; the overlay adds a stylesheet and a script tag, and stops
+**Long transcripts.** With 40 messages or more, those far off screen are skipped
+by the browser's layout and paint (`content-visibility`), each at the height it was
+measured at, so nothing moves; near the view they are ordinary rows again. On 1000
+messages a redraw takes about a third of the time. A message whose content arrives after the
+redraw, such as a diagram, keeps its height meanwhile, so a reader of old messages
+is not pushed away. Desktop only: touch browsers keep upstream's rules.
+
+All are new files; the overlay adds a stylesheet and a script tag, and stops
 the build if any upstream name the script relies on has moved.
 
 ## What it does not cover

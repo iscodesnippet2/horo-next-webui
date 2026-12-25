@@ -239,6 +239,46 @@ RENAME_PROBE = r"""async () => {
   return out;
 }"""
 
+# Long transcripts (overlay/chat/horo_rows.js): messages far off screen are skipped at
+# the very height they have, nothing on screen is, and a redraw while reading old
+# messages leaves the view where it was, diagrams above it included.
+ROWS_PROBE = r"""async () => {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  if (_currentPanel !== 'chat') await switchPanel('chat');
+  if (!S.session) await newSession();
+  const el = $('messages'), inner = $('msgInner'), saved = S.messages, out = {};
+  const msgs = [];
+  for (let i = 0; i < 100; i++) {
+    msgs.push({role: 'user', content: `問題 ${i}：` + '說明。'.repeat(i % 40), timestamp: 1e9 + i * 10});
+    msgs.push({role: 'assistant', timestamp: 1e9 + i * 10 + 1, content: `回答 ${i}\n\n` + '內容 '.repeat(20 + i % 9 * 60)
+      + (i === 5 ? '\n\n```mermaid\ngraph TD; A-->B-->C\n```' : '') + (i % 7 ? '' : '\n\n```python\nx = 1\n```')});
+  }
+  S.messages = msgs;
+  renderMessages();
+  for (let i = 0; i < 100 && !inner.querySelector('.mermaid-block svg, .mermaid-rendered svg'); i++) await wait(100);
+  el.scrollTop = el.scrollHeight / 2;
+  await wait(900);
+  const rows = () => [...inner.children].filter(r => r.classList.contains('msg-row'));
+  const at = () => { const t = el.getBoundingClientRect().top;
+    const row = rows().find(r => r.getBoundingClientRect().bottom > t + 1);
+    return [row.textContent.slice(0, 14), row.getBoundingClientRect().top - t]; };
+  const before = at(), tall = el.scrollHeight;
+  renderMessages({preserveScroll: true});
+  out.skippedAtOnce = rows().filter(r => r.style.contentVisibility).length;
+  await wait(900);
+  const after = at();
+  out.stayed = before[0] === after[0] && Math.abs(before[1] - after[1]) <= 1 && Math.abs(el.scrollHeight - tall) <= 1;
+  out.where = [before, after, tall, el.scrollHeight];
+  const view = el.getBoundingClientRect(), box = r => r.getBoundingClientRect();
+  out.inView = rows().filter(r => box(r).bottom > view.top && box(r).top < view.bottom && r.style.contentVisibility).length;
+  const reserved = rows().map(r => box(r).height);
+  rows().forEach(r => { r.style.contentVisibility = ''; });
+  out.wrong = rows().filter((r, i) => Math.abs(box(r).height - reserved[i]) > 0.5).length;
+  S.messages = saved;
+  renderMessages();
+  return out;
+}"""
+
 # The chat view's aids (overlay/chat/horo_chat.js) on a long, virtualized transcript
 # put in place of the session's messages and restored after: the rail has a tick per
 # message a person sent, sampled when they would crowd, and reaches unmounted rows;
@@ -581,6 +621,7 @@ with tempfile.TemporaryDirectory() as tmp:
             renamed = page.evaluate(RENAME_PROBE)
             policy = page.evaluate(POLICY_PROBE)
             commands = page.evaluate(COMMAND_PROBE)
+            long_chat = page.evaluate(ROWS_PROBE)
             chat_aids = page.evaluate(CHAT_PROBE)
             # A phone: no rail, the expand button inside the composer, nothing wider than the screen.
             page.set_viewport_size({"width": 375, "height": 760})
@@ -697,6 +738,9 @@ with tempfile.TemporaryDirectory() as tmp:
         check(rail["shown"] and rail["max"] == "120" and 1 <= rail["ticks"] <= rail["cap"] and rail["dense"]
               and not rail["firstMounted"] and rail["current"] == "120",
               "the rail has a place for each of 120 messages, draws no more ticks than fit, marks the last", str(rail))
+        check(long_chat["skippedAtOnce"] > 150 and long_chat["wrong"] == 0 and long_chat["inView"] == 0,
+              "a long transcript skips messages off screen, at their real height", str(long_chat))
+        check(long_chat["stayed"], "a redraw leaves a reader of old messages in place", str(long_chat["where"]))
         check(chat_aids["tip"] == {"shown": True, "text": "1 / 120問題 1：請說明這一段。"} and chat_aids["tipGone"],
               "hovering the rail previews the message", str(chat_aids["tip"]))
         check(chat_aids["jumpFirst"] and chat_aids["currentAfterJump"] == "1" and chat_aids["jumpKeys"],

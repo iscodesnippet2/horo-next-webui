@@ -61,13 +61,27 @@
     }
     return found;
   }
+  // The last of n rows whose top is at or above `line`, or -1. `topOf(i)` ascends;
+  // null for a row that is not displayed.
+  function lastAbove(n, topOf, line) {
+    let lo = 0, hi = n - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      let i = mid, top = topOf(i);
+      while (top == null && i > lo) top = topOf(--i);
+      if (top == null) lo = mid + 1;
+      else if (top <= line) { found = i; lo = mid + 1; }
+      else hi = i - 1;
+    }
+    return found;
+  }
   // The start of a message, on one line.
   function excerpt(text, max) {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     return s.length > max ? s.slice(0, max).trimEnd() + '…' : s;
   }
 
-  ROOT.HoroChat = { tickSample, tickFraction, indexAt, currentIndex, excerpt, RAIL_MIN_GAP };
+  ROOT.HoroChat = { tickSample, tickFraction, indexAt, currentIndex, lastAbove, excerpt, RAIL_MIN_GAP };
   if (typeof document === 'undefined') return;
 
   const $id = (id) => document.getElementById(id);
@@ -401,14 +415,14 @@
     if (!box || !rail.wrap || rail.wrap.hidden) return;
     const top = box.getBoundingClientRect().top;
     const line = top + Math.min(120, box.clientHeight * 0.3);
-    let aboveRaw = null, firstMountedRaw = null;
-    for (const row of box.querySelectorAll('#msgInner [data-msg-idx]')) {
-      if (!row.getClientRects().length) continue;
-      const raw = rowRaw(row);
-      if (!Number.isFinite(raw)) continue;
-      if (firstMountedRaw == null) firstMountedRaw = raw;
-      if (row.getBoundingClientRect().top <= line) aboveRaw = raw; else break;
-    }
+    // Only a person's messages have ticks, and those are rows of their own: halve
+    // the way to the last one above the line. Asking every message inside every
+    // row, as this once did, laid out the whole transcript on each scroll.
+    const rows = box.querySelectorAll('#msgInner > [data-msg-idx]');
+    const at = lastAbove(rows.length, (i) => (rows[i].getClientRects().length ? rows[i].getBoundingClientRect().top : null), line);
+    const rawOf = (row) => { const raw = row ? rowRaw(row) : NaN; return Number.isFinite(raw) ? raw : null; };
+    let aboveRaw = rawOf(rows[at]);
+    const firstMountedRaw = rawOf(box.querySelector('#msgInner [data-msg-idx]'));
     // The bottom of the transcript: the last message is the current one.
     if (box.scrollHeight - box.scrollTop - box.clientHeight < 4 && rail.entries.length) {
       aboveRaw = Math.max(aboveRaw == null ? -1 : aboveRaw, rail.entries[rail.entries.length - 1]);

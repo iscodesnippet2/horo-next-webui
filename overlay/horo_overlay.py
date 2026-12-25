@@ -637,6 +637,23 @@ edit("static/index.html", '<script src="static/outline.js?v=__WEBUI_VERSION__" d
      '<script src="static/outline.js?v=__WEBUI_VERSION__" defer></script>\n'
      '<script src="static/horo_chat.js?v=__WEBUI_VERSION__" defer></script>\n')
 
+# ── 11. Chat view: long transcripts ──────────────────────────────────────
+# Every render rebuilds all rows and lays them all out. chat/horo_rows.js has the
+# browser skip messages off screen at the height measured before the rebuild. The
+# second call comes after the HTML cache snapshot, which must not carry its styles.
+shutil.copy(CHAT / "horo_rows.js", ROOT / "static" / "horo_rows.js")
+edit("static/index.html", '<script src="static/horo_chat.js?v=__WEBUI_VERSION__" defer></script>\n',
+     '<script src="static/horo_chat.js?v=__WEBUI_VERSION__" defer></script>\n'
+     '<script src="static/horo_rows.js?v=__WEBUI_VERSION__" defer></script>\n')
+edit("static/ui.js",
+     "  if(typeof _rememberRenderedUserRowIntrinsicHeights==='function') _rememberRenderedUserRowIntrinsicHeights();\n",
+     "  if(typeof _rememberRenderedUserRowIntrinsicHeights==='function') _rememberRenderedUserRowIntrinsicHeights();\n"
+     "  if(typeof _horoRememberRows==='function') _horoRememberRows(inner);\n")
+edit("static/ui.js",
+     "  if(sid&&!INFLIGHT[sid]&&!hasTransientTranscriptUi){ cacheHtml=inner.innerHTML; }\n",
+     "  if(sid&&!INFLIGHT[sid]&&!hasTransientTranscriptUi){ cacheHtml=inner.innerHTML; }\n"
+     "  if(typeof _horoSkipRows==='function') _horoSkipRows(inner);\n")
+
 # ── Hermes Agent's current SessionDB ─────────────────────────────────────
 # Upstream decides a SessionDB is open by its sqlite `_conn`. horo-next 1.0's
 # SessionDB is a facade over the persistence store with no `_conn` (its

@@ -221,6 +221,16 @@ class Progress(unittest.TestCase):
         self.assertEqual(overview._progress([("[System: x]",)]), "—")
         self.assertEqual(overview._progress([]), "—")
 
+    def test_reads_no_further_than_it_needs(self):
+        read = []
+
+        def rows():
+            for text in ("要", "部署到測試機", "更早的"):
+                read.append(text)
+                yield (text,)
+        self.assertEqual(overview._progress(rows()), "部署到測試機")
+        self.assertEqual(read, ["要", "部署到測試機"])
+
     def test_file_references_and_attachments_are_not_the_prompt(self):
         self.assertEqual(overview._progress([("@file:a/b.sh 這樣看得到嗎\n--- Attached Context ---\n很長的檔案",)]),
                          "這樣看得到嗎")

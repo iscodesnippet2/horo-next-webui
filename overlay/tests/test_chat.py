@@ -60,6 +60,21 @@ class Rail(unittest.TestCase):
         self.assertEqual(run("H.currentIndex([3, 5], 1, 0)"), -1)
         self.assertEqual(run("H.currentIndex([], 5, 0)"), -1)
 
+    def test_last_row_above_the_line(self):
+        def last(tops, line):
+            return run(f"H.lastAbove({len(tops)}, i => {json.dumps(tops)}[i], {line})")
+        self.assertEqual(last([], 5), -1)
+        self.assertEqual(last([10, 20], 5), -1)
+        # Rows that are not displayed (null) are passed over, wherever they are.
+        self.assertTrue(run("""(() => {
+          for (let mask = 0; mask < 64; mask++) for (let line = -5; line <= 65; line += 10) {
+            const tops = [0, 10, 20, 30, 40, 50].map((t, i) => (mask >> i & 1) ? null : t);
+            const want = tops.reduce((a, t, i) => (t != null && t <= line ? i : a), -1);
+            if (H.lastAbove(6, i => tops[i], line) !== want) return [mask, line];
+          }
+          return true;
+        })()""") is True)
+
     def test_excerpt_is_one_short_line(self):
         self.assertEqual(run("H.excerpt('  a\\n\\n b\\tc ', 80)"), "a b c")
         self.assertEqual(run("H.excerpt('x'.repeat(100), 10)"), "x" * 10 + "…")
