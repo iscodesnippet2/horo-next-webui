@@ -254,7 +254,14 @@ message. A history loaded only in part shows a button that loads the rest
 steps around the workspace panel's edge handle, is thinner below 900 px and
 hidden at 640 px and below.
 
-Both are new files; the overlay adds a stylesheet and a script tag, and stops
+**Long transcripts.** With 40 messages or more, those far off screen are skipped
+by the browser's layout and paint (`content-visibility`), each at the height it was
+measured at, so nothing moves; near the view they are ordinary rows again. On 1000
+messages a redraw takes about a third of the time. A message whose content arrives after the
+redraw, such as a diagram, keeps its height meanwhile, so a reader of old messages
+is not pushed away. Desktop only: touch browsers keep upstream's rules.
+
+All are new files; the overlay adds a stylesheet and a script tag, and stops
 the build if any upstream name the script relies on has moved.
 
 ## What it does not cover
