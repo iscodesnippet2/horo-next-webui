@@ -129,6 +129,12 @@ time range longer, the right half shorter; the range is
 kept per browser, so a reload shows the last one chosen. The centre stays a little above the
 middle of the view whatever the size of the tree or the scroll, and stays when
 the range has nothing in it.
+
+「精簡」 shows one line a card, about three times as many at once, with the
+selected card in full; the choice is kept in the browser. `/` goes to the search,
+which looks through titles, progress, blockers and profile names of everything
+from the last 7 days, whatever the time range; Enter moves to its first card and
+Esc clears it.
 Double-clicking a
 profile (or Enter on it) starts a session there with upstream's New Chat, in that
 profile's last workspace, and opens it as the workspace; an empty one the map

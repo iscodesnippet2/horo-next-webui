@@ -64,6 +64,15 @@ main.main.showing-mindmap > #mainChat{display:none !important;}
 .mm-card-sum{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 6px;margin-top:5px;padding-top:5px;border-top:1px solid rgba(15,23,42,.1);font-size:11.5px;line-height:1.4;overflow-wrap:anywhere;}
 .mm-card-sum > :nth-child(odd){color:#475569;}
 .mm-card-sum .mm-blocked{font-weight:600;}
+/* Compact: one line a card, the selected one in full. */
+.mm-search{min-height:36px;width:190px;box-sizing:border-box;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text);font:inherit;font-size:13px;}
+.mm-search:focus-visible{outline:3px solid var(--text);outline-offset:2px;}
+.mm-compact .mm-card:not(.mm-selected){padding:4px 10px;}
+.mm-compact .mm-card:not(.mm-selected) .mm-card-body{flex-direction:row;align-items:baseline;gap:10px;}
+.mm-compact .mm-card:not(.mm-selected) .mm-card-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mm-compact .mm-card:not(.mm-selected) .mm-card-meta{flex:none;}
+.mm-compact .mm-card:not(.mm-selected) .mm-card-sum{display:none;}
+.mm-compact .mm-bang{top:-7px;right:-9px;width:18px;height:18px;font-size:11px;}
 .mm-pulse{animation:mm-pulse 1.6s ease-in-out infinite;}
 @keyframes mm-pulse{0%,100%{box-shadow:0 0 0 0 rgba(217,119,6,.5);}50%{box-shadow:0 0 0 9px rgba(217,119,6,0);}}
 @media (prefers-reduced-motion:reduce){.mm-pulse{animation:none;}.mm-node,.mm-card{transition:none;}.mm-card.mm-selected{transform:none;}}

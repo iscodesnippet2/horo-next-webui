@@ -160,8 +160,14 @@ def _substantive(prompt: str) -> bool:
 
 def _progress(rows: list) -> str:
     """The latest prompt with something to say; a bare "要" says nothing about the work."""
-    prompts = [prompt for prompt in (_prompt_text(row[0]) for row in rows) if prompt]
-    return next((prompt for prompt in prompts if _substantive(prompt)), prompts[0] if prompts else "—")
+    # Stops at the first that qualifies: redacting a message costs more than reading it.
+    latest = ""
+    for row in rows:
+        prompt = _prompt_text(row[0])
+        if prompt and _substantive(prompt):
+            return prompt
+        latest = latest or prompt
+    return latest or "—"
 
 
 def _status(row: sqlite3.Row, now: float, live: dict, attention: dict | None) -> str:

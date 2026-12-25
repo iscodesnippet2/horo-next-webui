@@ -16,7 +16,7 @@ const MM_STORE_KEY = 'horo-mindmap-v1';
 const MM_TAIL_KEY = 'horo-initial-messages';
 const MM_TAILS = [10, 20, 30, 50, 100];
 const MM_POLL_MS = 15000; // Sessions outside this server emit no event.
-const MM_CARD = {w: 480, gap: 14};
+const MM_CARD = {w: 480, gap: 14, compactGap: 6};
 // Profile nodes are at most 220px wide: the floating centre and the cards clear them.
 const MM_TREE = {center: 52, profile: 222, session: 584, width: 844};
 // The centre sits this far down the map in view, a little above the middle, whatever the tree's size.
@@ -30,7 +30,7 @@ const MM_BEHIND_MODAL = ['.sidebar', '.app-titlebar', '.rightpanel', '#mainMindm
 
 const mm = {
   data: null, version: '', mounted: false, active: false, source: null, poll: null, debounce: null, inFlight: false,
-  selected: null, order: [], expanded: {}, hours: 72, filter: 'all', layout: 'tree', showLinks: false, centered: false,
+  selected: null, order: [], expanded: {}, hours: 72, filter: 'all', query: '', compact: false, layout: 'tree', showLinks: false, centered: false,
   seen: {}, baseline: 0, cards: new Map(), cardKeys: new Map(),
   modal: null, drafts: {}, trunk: null, holding: false, renaming: false,
 };
@@ -41,6 +41,7 @@ function _mmLoadStore() {
     mm.seen = stored.seen || {};
     mm.baseline = stored.baseline || 0;
     if (MM_HOURS.includes(stored.hours)) mm.hours = stored.hours;
+    mm.compact = stored.compact === true;
   } catch (_e) { /* Unread markers are a convenience; start empty. */ }
   // A first visit has nothing to compare with: everything flagged would mean nothing.
   if (!mm.baseline) {
@@ -51,7 +52,7 @@ function _mmLoadStore() {
 
 function _mmSaveStore() {
   try {
-    localStorage.setItem(MM_STORE_KEY, JSON.stringify({seen: mm.seen, baseline: mm.baseline, hours: mm.hours}));
+    localStorage.setItem(MM_STORE_KEY, JSON.stringify({seen: mm.seen, baseline: mm.baseline, hours: mm.hours, compact: mm.compact}));
   } catch (_e) { /* Private window or blocked storage. */ }
 }
 
@@ -82,9 +83,16 @@ function _mmInRange(s) {
     || (Date.now() / 1000 - s.last_activity_at) <= mm.hours * 3600;
 }
 
+// Every word typed must be somewhere in what the card says.
+function _mmFound(s) {
+  if (!mm.query) return true;
+  const text = `${s.title} ${s.progress} ${s.blocker} ${s.profile}`.toLowerCase();
+  return mm.query.split(/\s+/).every(word => text.includes(word));
+}
+
 function _mmFaded(s) {
   const match = mm.filter === 'all' || (mm.filter === 'need' && _mmBlocked(s)) || (mm.filter === 'changed' && _mmChanged(s));
-  return !_mmInRange(s) || !match;
+  return (!mm.query && !_mmInRange(s)) || !match;
 }
 
 function _mmWhen(s, prefix) {
@@ -186,7 +194,8 @@ function _mmLayout(groups) {
   canvas.querySelectorAll('.mm-profile-node,.mm-link-label').forEach(el => el.remove());
 
   const stacks = groups.map(g => {
-    const heights = g.visible.map(s => mm.cards.get(s.id).offsetHeight + MM_CARD.gap);
+    const gap = mm.compact ? MM_CARD.compactGap : MM_CARD.gap;
+    const heights = g.visible.map(s => mm.cards.get(s.id).offsetHeight + gap);
     return {...g, heights, height: Math.max(heights.reduce((a, b) => a + b, 0), 130)};
   });
   const columns = tree ? [stacks]
@@ -227,7 +236,6 @@ function _mmLayout(groups) {
         node.style.opacity = _mmFaded(s) ? '0.22' : '1';
         node.style.zIndex = mm.selected === s.id ? '5' : '3';
         const card = node.firstChild;
-        card.classList.toggle('mm-selected', mm.selected === s.id);
         card.classList.toggle('mm-pulse', s.status === 'waiting' && !_mmFaded(s));
         _mmPath(svg, _mmLine(px, py, inner, mid, tree));
         anchors[s.id] = {x: sx, y: mid, side};
@@ -604,6 +612,9 @@ function _mmHeader() {
   document.querySelectorAll('[data-mm-layout]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(mm.layout === btn.dataset.mmLayout));
   });
+  document.querySelectorAll('[data-mm-density]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(mm.compact === (btn.dataset.mmDensity === 'compact')));
+  });
   document.querySelectorAll('[data-mm-hours]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(mm.hours === Number(btn.dataset.mmHours)));
   });
@@ -632,6 +643,13 @@ function _mmGroups() {
   return mm.data.profiles
     .map(name => {
       const all = sessions.filter(s => s.profile === name);
+      // A search looks through everything the map holds, whatever the time range,
+      // and shows only what it finds.
+      if (mm.query) {
+        const found = all.filter(_mmFound);
+        return {name, olderCount: 0, active: all.filter(s => s.status === 'running').length,
+                visible: found, inRange: found.length};
+      }
       const older = all.filter(s => !_mmInRange(s));
       const open = !!mm.expanded[name];
       return {
@@ -651,9 +669,12 @@ function _mmRender() {
     ? `無法讀取：${mm.data.errors.map(e => `${e.profile}（${e.error}）`).join('、')}`
     : '';
   const groups = _mmGroups();
-  $('mmEmpty').textContent = `${_mmRange()}沒有有人參與的 session。`;
+  $('mmEmpty').textContent = mm.query ? '近 7 天沒有符合搜尋的 session。' : `${_mmRange()}沒有有人參與的 session。`;
   $('mmEmpty').hidden = groups.length > 0;
+  $('mmCanvas').classList.toggle('mm-compact', mm.compact);
   _mmSyncCards(groups.flatMap(g => g.visible));
+  // Before the layout measures: a compact map shows the selected card in full.
+  for (const [id, node] of mm.cards) node.firstChild.classList.toggle('mm-selected', mm.selected === id);
   _mmLayout(groups);
   _mmHeader();
   const open = mm.modal && _mmSession(mm.modal);
@@ -743,6 +764,11 @@ function _mmMount() {
         <button type="button" class="mm-pill" data-mm-layout="radial">放射</button>
         <button type="button" class="mm-pill" data-mm-layout="tree">樹狀</button>
       </div>
+      <div class="mm-group" role="group" aria-label="卡片">
+        <button type="button" class="mm-pill" data-mm-density="full">詳細</button>
+        <button type="button" class="mm-pill" data-mm-density="compact">精簡</button>
+      </div>
+      <input type="search" class="mm-search" id="mmSearch" placeholder="搜尋標題或進度（/）" aria-label="搜尋 session" autocomplete="off">
       <div class="mm-group" role="group" aria-label="過濾">
         <button type="button" class="mm-pill" data-mm-filter="all"></button>
         <button type="button" class="mm-pill" data-mm-filter="need"></button>
@@ -789,6 +815,20 @@ function _mmMount() {
       localStorage.setItem(MM_TAIL_KEY, tail.value);
     } catch (_e) { /* Holds for this page only. */ }
   };
+  const search = $('mmSearch');
+  _markNonCredentialInput(search);
+  search.oninput = () => { mm.query = search.value.trim().toLowerCase(); $('mmMap').scrollTop = 0; _mmRender(); };
+  // Enter or the down arrow goes from the search to its first card, Esc clears it.
+  search.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape' && search.value) { e.preventDefault(); search.value = ''; search.oninput(); }
+    if ((e.key === 'Enter' || e.key === 'ArrowDown') && mm.order.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      _mmSelect(mm.order[0]);
+      _mmCardEl(mm.order[0])?.focus({preventScroll: true});
+    }
+  };
   let floating = 0;
   const float = () => { cancelAnimationFrame(floating); floating = requestAnimationFrame(_mmFloatMe); };
   $('mmMap').addEventListener('scroll', float, {passive: true});
@@ -810,6 +850,8 @@ function _mmMount() {
     if (filter) { mm.filter = filter.dataset.mmFilter; return _mmRender(); }
     const layout = e.target.closest('[data-mm-layout]');
     if (layout) { mm.layout = layout.dataset.mmLayout; mm.centered = false; return _mmRender(); }
+    const density = e.target.closest('[data-mm-density]');
+    if (density) { mm.compact = density.dataset.mmDensity === 'compact'; _mmSaveStore(); return _mmRender(); }
     const hours = e.target.closest('[data-mm-hours]');
     if (hours) return _mmSetHours(Number(hours.dataset.mmHours));
     // Each half of the centre steps one range longer (left) or shorter (right),
@@ -892,6 +934,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !(typing && target.value)) { e.preventDefault(); _mmCloseModal(); }
     return;
   }
+  if (!typing && e.key === '/') { e.preventDefault(); $('mmSearch').focus(); return; }
   if (typing || !mm.selected) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
