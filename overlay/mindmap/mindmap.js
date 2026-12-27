@@ -590,10 +590,13 @@ function _mmCloseModal() {
   mm.modal = null;
   document.body.classList.remove('mm-loading');
   _mmSetModal(false);
-  document.querySelector(`.mm-card[data-sid="${CSS.escape(id)}"]`)?.focus({preventScroll: true});
-  // The session just left is the one selected; a new session's card arrives with this refresh.
+  // The session just left is the one selected; a new session's card arrives with the refresh.
+  _mmSelect(id);
+  _mmCardEl(id)?.focus({preventScroll: true});
+  // Not once the selection has moved on: Esc pressed again meanwhile lets go for good.
+  const selected = mm.selected;
   loadMindmap().then(() => {
-    if (mm.selected === id || mm.modal || !_mmSession(id)) return;
+    if (mm.selected === id || mm.selected !== selected || mm.modal || !_mmSession(id)) return;
     _mmSelect(id);
     _mmCardEl(id)?.focus({preventScroll: true});
   });
