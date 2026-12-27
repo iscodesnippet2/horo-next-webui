@@ -497,11 +497,18 @@ with tempfile.TemporaryDirectory() as tmp:
                 document.querySelector('.mm-modal-heading').getBoundingClientRect(),
                 document.getElementById('mmModalBar').getBoundingClientRect()),
             })""")
+            # The second Esc comes before the refresh that closing starts has answered.
+            page.evaluate("""() => { const load = loadMindmap;
+              loadMindmap = () => new Promise(r => setTimeout(r, 300)).then(load)
+                .finally(() => setTimeout(() => { window._smokeRefreshed = true; }, 50));
+              window._smokeRestoreLoad = () => { loadMindmap = load; }; }""")
             page.keyboard.press("Escape")
             page.wait_for_function("() => !document.body.classList.contains('mm-modal')", timeout=5000)
             kept = page.evaluate("mm.selected === mm.data.sessions[0].id")
             page.keyboard.press("Escape")
-            page.wait_for_function("() => !document.querySelector('.mm-card.mm-selected')", timeout=5000)
+            page.wait_for_function("() => window._smokeRefreshed", timeout=15000)
+            let_go = page.evaluate("""() => { _smokeRestoreLoad();
+              return mm.selected === null && !document.querySelector('.mm-card.mm-selected'); }""")
             # The centre sits at a fixed place in the view (MM_ME_AT), at both ends of the scroll.
             level = page.evaluate("""async () => {
               const view = document.getElementById('mmMap');
@@ -685,6 +692,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        "close": "關閉工作區", "centred": True},
               "workspace covers the map, leaves the rail usable, title centred, with a close button", str(modal))
         check(kept, "Esc closes the workspace and keeps the card selected")
+        check(let_go, "Esc again lets go of it, though the refresh comes later")
         check(all(abs(off) <= 2 for off in level), "the centre stays at its place in the view",
               f"offsets {level} px")
         check(steps == [168, True, 168, 48, 48, 48, 6, True], "the centre's halves step the range, stop at the ends, and it is kept", str(steps))
